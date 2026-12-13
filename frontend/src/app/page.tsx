@@ -1,13 +1,12 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
-import { isConnected, requestAccess, signTransaction } from "@stellar/freighter-api";
 import * as StellarSdk from "@stellar/stellar-sdk";
 import {
-  HeartHandshake, CheckCircle2, Lock, Unlock, RefreshCw, ExternalLink,
-  Wallet, Sparkles, ArrowRight, Award, FileBadge2, Printer,
-  PackageCheck, PlusCircle, Download, Table, Users, CheckSquare, Calendar,
-  Building2, ShieldCheck, Landmark, AlertCircle, HandHeart,
+  HeartHandshake, CheckCircle2, Lock, Unlock, ExternalLink,
+  Sparkles, ArrowRight, Award, FileBadge2, Printer,
+  PlusCircle, Download, Table, Users, CheckSquare, Calendar,
+  Building2, ShieldCheck, Landmark, AlertCircle, HandHeart, UserCheck, KeyRound,
 } from "lucide-react";
 import {
   CONTRACT_ID, XLM_SAC, RPC_URL, KITS, RegistroExcel,
@@ -18,10 +17,19 @@ const NETWORK_PASSPHRASE = StellarSdk.Networks.TESTNET;
 
 interface CampanaEstado {
   titulo: string;
+  donante: string;
+  fundacion: string;
+  verificador: string;
   montoRetenidoXlm: number;
   metaObjetivo: number;
   avanceActual: number;
   liberado: boolean;
+}
+
+interface RolesTestnet {
+  donante: StellarSdk.Keypair;
+  fundacion: StellarSdk.Keypair;
+  auditor: StellarSdk.Keypair;
 }
 
 const REGISTRO_INICIAL: RegistroExcel[] = [
@@ -43,10 +51,14 @@ const REGISTRO_INICIAL: RegistroExcel[] = [
 ];
 
 export default function Home() {
-  const [vista, setVista] = useState<"donante" | "fundacion" | "historial">("donante");
-  const [wallet, setWallet] = useState("");
-  const [balanceXlm, setBalanceXlm] = useState<number | null>(null);
-  const [demoKp, setDemoKp] = useState<StellarSdk.Keypair | null>(null);
+  const [vista, setVista] = useState<"donante" | "auditor" | "fundacion" | "historial">("donante");
+  const [roles, setRoles] = useState<RolesTestnet | null>(null);
+  const [saldos, setSaldos] = useState<{ donante: number; fundacion: number; auditor: number }>({
+    donante: 0,
+    fundacion: 0,
+    auditor: 0,
+  });
+
   const [estado, setEstado] = useState<CampanaEstado | null>(null);
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState("");
@@ -56,21 +68,23 @@ export default function Home() {
   // Datos Donante
   const [kitSel, setKitSel] = useState(KITS[0]);
   const [ninos, setNinos] = useState("20");
-  const [donante, setDonante] = useState("Aliado Solidario Colombia");
+  const [donanteNombre, setDonanteNombre] = useState("Aliado Solidario Colombia");
   const [titulo, setTitulo] = useState("Entrega Mensual Hogares Infantiles");
   const [donacionConfirmada, setDonacionConfirmada] = useState<{
     paquete: string;
     ninos: number;
     cop: number;
-    xlm: number;
     hash: string;
   } | null>(null);
+
+  // Datos Auditor
+  const [paquetesInput, setPaquetesInput] = useState("10");
+  const [evidenciaActa, setEvidenciaActa] = useState("ACTA-01 · Firma acudientes y foto de entrega");
 
   // Datos Fundación
   const [nombreFundacion, setNombreFundacion] = useState("Fundación Semillas de Amor");
   const [metodoRecepcion, setMetodoRecepcion] = useState("Billetera Digital Stellar + Retiro a Bancolombia / Nequi");
   const [cuentaRecepcion, setCuentaRecepcion] = useState("Nequi / Ahorros 300-456-7890");
-  const [paquetesEntregadosInput, setPaquetesEntregadosInput] = useState("5");
   const [diploma, setDiploma] = useState<RegistroExcel | null>(null);
   const [historial, setHistorial] = useState<RegistroExcel[]>(REGISTRO_INICIAL);
 
@@ -94,56 +108,59 @@ export default function Home() {
   const totalXlm = copToXlm(totalCop);
   const totalUsd = copToUsd(totalCop);
 
-  const cargarSaldo = useCallback(async (addr: string) => {
+  const actualizarSaldos = useCallback(async (r: RolesTestnet) => {
     try {
       const h = new StellarSdk.Horizon.Server("https://horizon-testnet.stellar.org");
-      const acc = await h.loadAccount(addr);
-      const nat = acc.balances.find((b) => b.asset_type === "native");
-      if (nat) setBalanceXlm(Number(nat.balance));
+      const [accD, accF, accA] = await Promise.all([
+        h.loadAccount(r.donante.publicKey()),
+        h.loadAccount(r.fundacion.publicKey()),
+        h.loadAccount(r.auditor.publicKey()),
+      ]);
+      const getBal = (acc: StellarSdk.Horizon.AccountResponse) => {
+        const nat = acc.balances.find((b) => b.asset_type === "native");
+        return nat ? Number(nat.balance) : 0;
+      };
+      setSaldos({
+        donante: getBal(accD),
+        fundacion: getBal(accF),
+        auditor: getBal(accA),
+      });
     } catch { /* ignore */ }
   }, []);
 
-  const activarCuentaRapida = async () => {
+  const inicializar3CuentasReales = async () => {
     setLoading(true);
-    setMsg("Activando cuenta digital con $5.000.000 COP de prueba...");
+    setMsg("Creando 3 billeteras independientes en Stellar Testnet (Donante, Auditor y Fundación)...");
     setError("");
     try {
-      const kp = StellarSdk.Keypair.random();
-      const pub = kp.publicKey();
-      const res = await fetch(`https://friendbot.stellar.org/?addr=${encodeURIComponent(pub)}`);
-      if (!res.ok) throw new Error("Error conectando con Friendbot.");
-      setDemoKp(kp);
-      setWallet(pub);
-      await cargarSaldo(pub);
+      const kpDonante = StellarSdk.Keypair.random();
+      const kpFundacion = StellarSdk.Keypair.random();
+      const kpAuditor = StellarSdk.Keypair.random();
+
+      const [r1, r2, r3] = await Promise.all([
+        fetch(`https://friendbot.stellar.org/?addr=${encodeURIComponent(kpDonante.publicKey())}`),
+        fetch(`https://friendbot.stellar.org/?addr=${encodeURIComponent(kpFundacion.publicKey())}`),
+        fetch(`https://friendbot.stellar.org/?addr=${encodeURIComponent(kpAuditor.publicKey())}`),
+      ]);
+
+      if (!r1.ok || !r2.ok || !r3.ok) {
+        throw new Error("No se pudieron fondear las 3 cuentas en Testnet. Intenta de nuevo.");
+      }
+
+      const nuevosRoles = { donante: kpDonante, fundacion: kpFundacion, auditor: kpAuditor };
+      setRoles(nuevosRoles);
+      await actualizarSaldos(nuevosRoles);
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Error activando cuenta");
+      setError(e instanceof Error ? e.message : "Error creando cuentas");
     } finally {
       setLoading(false);
       setMsg("");
     }
   };
 
-  const conectarFreighter = async () => {
-    setError("");
-    try {
-      const conn = await isConnected();
-      if (!conn.isConnected) {
-        setError("Usa el botón 'Activar Cuenta Rápida' para probar sin extensión.");
-        return;
-      }
-      const acc = await requestAccess();
-      if (acc.error) return setError(acc.error);
-      setDemoKp(null);
-      setWallet(acc.address);
-      cargarSaldo(acc.address);
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Error con Freighter");
-    }
-  };
-
   const leerContrato = useCallback(async () => {
     try {
-      const addr = wallet || "GD23PST56Y3QAXKSKWH4AI7I2HAIDT5TV6KHDBA7T2SPHFAYC6BM5XOY";
+      const addr = roles?.donante.publicKey() || "GD23PST56Y3QAXKSKWH4AI7I2HAIDT5TV6KHDBA7T2SPHFAYC6BM5XOY";
       const account = await server.getAccount(addr);
       const contract = new StellarSdk.Contract(CONTRACT_ID);
       const tx = new StellarSdk.TransactionBuilder(account, {
@@ -156,6 +173,9 @@ export default function Home() {
         const raw = StellarSdk.scValToNative(sim.result.retval);
         setEstado({
           titulo: raw.titulo,
+          donante: raw.donante,
+          fundacion: raw.fundacion,
+          verificador: raw.verificador,
           montoRetenidoXlm: Number(raw.monto_retenido) / 10_000_000,
           metaObjetivo: Number(raw.meta_objetivo),
           avanceActual: Number(raw.avance_actual),
@@ -163,50 +183,44 @@ export default function Home() {
         });
       }
     } catch { /* sin meta activa */ }
-  }, [wallet]);
+  }, [roles]);
 
   useEffect(() => { leerContrato(); }, [leerContrato]);
 
-  const enviarTx = async (op: StellarSdk.xdr.Operation, texto: string): Promise<string | null> => {
-    if (!wallet) {
-      setError("Haz clic primero en 'Activar Cuenta Rápida' arriba a la derecha.");
-      return null;
-    }
+  const enviarFirmadoPorRol = async (
+    firmante: StellarSdk.Keypair,
+    op: StellarSdk.xdr.Operation,
+    texto: string
+  ): Promise<string | null> => {
     setLoading(true);
     setMsg(texto);
     setError("");
     try {
-      const account = await server.getAccount(wallet);
+      const account = await server.getAccount(firmante.publicKey());
       const rawTx = new StellarSdk.TransactionBuilder(account, {
         fee: StellarSdk.BASE_FEE,
         networkPassphrase: NETWORK_PASSPHRASE,
       }).addOperation(op).setTimeout(60).build();
 
       const prep = await server.prepareTransaction(rawTx);
-      let signedTx: StellarSdk.Transaction;
-      if (demoKp) {
-        prep.sign(demoKp);
-        signedTx = prep;
-      } else {
-        const s = await signTransaction(prep.toXDR(), { networkPassphrase: NETWORK_PASSPHRASE });
-        if (s.error) throw new Error(s.error);
-        signedTx = StellarSdk.TransactionBuilder.fromXDR(s.signedTxXdr, NETWORK_PASSPHRASE) as StellarSdk.Transaction;
-      }
+      prep.sign(firmante);
 
-      const sent = await server.sendTransaction(signedTx);
-      if (sent.status === "ERROR") throw new Error("Transacción rechazada.");
+      const sent = await server.sendTransaction(prep);
+      if (sent.status === "ERROR") throw new Error("La red rechazó la firma.");
       let st = await server.getTransaction(sent.hash);
       while (st.status === "NOT_FOUND") {
         await new Promise((r) => setTimeout(r, 1500));
         st = await server.getTransaction(sent.hash);
       }
-      if (st.status !== "SUCCESS") throw new Error("Fallo en contrato.");
+      if (st.status !== "SUCCESS") {
+        throw new Error("El contrato bloqueó la operación (firma o estado inválido).");
+      }
 
       await leerContrato();
-      await cargarSaldo(wallet);
+      if (roles) await actualizarSaldos(roles);
       return sent.hash;
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Error en operación");
+      setError(e instanceof Error ? e.message : "Error ejecutando contrato");
       return null;
     } finally {
       setLoading(false);
@@ -216,57 +230,86 @@ export default function Home() {
 
   const crearDonacion = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!roles) return setError("Activa primero las 3 billeteras de seguridad arriba.");
     setOcultarActual(false);
     setDonacionConfirmada(null);
+
     const c = new StellarSdk.Contract(CONTRACT_ID);
     const stroops = BigInt(Math.round(totalXlm * 10_000_000));
     const op = c.call(
       "crear_donacion",
       StellarSdk.nativeToScVal(`${kitSel.nombre}: ${titulo}`, { type: "string" }),
-      StellarSdk.nativeToScVal(wallet, { type: "address" }),
-      StellarSdk.nativeToScVal(wallet, { type: "address" }),
-      StellarSdk.nativeToScVal(wallet, { type: "address" }),
+      StellarSdk.nativeToScVal(roles.donante.publicKey(), { type: "address" }),
+      StellarSdk.nativeToScVal(roles.fundacion.publicKey(), { type: "address" }),
+      StellarSdk.nativeToScVal(roles.auditor.publicKey(), { type: "address" }),
       StellarSdk.nativeToScVal(XLM_SAC, { type: "address" }),
       StellarSdk.nativeToScVal(stroops, { type: "i128" }),
       StellarSdk.nativeToScVal(ninosNum, { type: "u32" })
     );
-    const hash = await enviarTx(op, `Asegurando ${formatCop(totalCop)} para ${ninosNum} niños...`);
+
+    const hash = await enviarFirmadoPorRol(
+      roles.donante,
+      op,
+      `Firmando como DONANTE: reteniendo ${formatCop(totalCop)} para ${ninosNum} niños...`
+    );
+
     if (hash) {
+      setPaquetesInput(String(ninosNum));
       setDonacionConfirmada({
         paquete: kitSel.nombre,
         ninos: ninosNum,
         cop: totalCop,
-        xlm: totalXlm,
         hash,
       });
     }
   };
 
-  const registrarEntregas = async (cantidad: number) => {
-    if (!estado) return;
+  const registrarEntregasComoAuditor = async (cantidad: number) => {
+    if (!roles || !estado) {
+      return setError("Activa las 3 billeteras arriba antes de validar entregas.");
+    }
+    if (estado.verificador !== roles.auditor.publicKey()) {
+      return setError("Esta campaña pertenece a otra sesión de auditoría. Crea una campaña nueva desde Vista Donante.");
+    }
+    if (!evidenciaActa.trim()) {
+      return setError("Debes ingresar el código de acta o evidencia de entrega antes de firmar.");
+    }
+
     const faltantes = Math.max(0, estado.metaObjetivo - estado.avanceActual);
     const aRegistrar = Math.min(Math.max(1, cantidad), faltantes);
     if (aRegistrar <= 0) return;
 
     const c = new StellarSdk.Contract(CONTRACT_ID);
     const op = c.call("registrar_avance", StellarSdk.nativeToScVal(aRegistrar, { type: "u32" }));
-    await enviarTx(
+
+    await enviarFirmadoPorRol(
+      roles.auditor,
       op,
-      `Registrando entrega de ${aRegistrar} ${aRegistrar === 1 ? "paquete completo" : "paquetes completos"} (${aRegistrar} niños)...`
+      `Firmando como AUDITOR VERIFICADOR (${evidenciaActa}): validando ${aRegistrar} paquetes entregados...`
     );
   };
 
-  const cobrarMeta = async () => {
+  const cobrarComoFundacion = async () => {
+    if (!roles || !estado) return;
+    if (estado.fundacion !== roles.fundacion.publicKey()) {
+      return setError("Solo la billetera oficial de la fundación registrada puede retirar estos fondos.");
+    }
+
     const c = new StellarSdk.Contract(CONTRACT_ID);
-    const hash = await enviarTx(c.call("liberar_fondos"), `Transfiriendo fondos a ${nombreFundacion}...`);
-    if (hash && estado) {
+    const hash = await enviarFirmadoPorRol(
+      roles.fundacion,
+      c.call("liberar_fondos"),
+      `Firmando como FUNDACIÓN: transfiriendo ${formatCop(xlmToCop(estado.montoRetenidoXlm))} a su billetera...`
+    );
+
+    if (hash) {
       const copFinal = xlmToCop(estado.montoRetenidoXlm);
       const nuevo: RegistroExcel = {
         id: `META-00${historial.length + 1}`,
         fecha: new Date().toLocaleDateString("es-CO"),
         categoria: kitSel.nombre,
         programa: estado.titulo,
-        donante,
+        donante: donanteNombre,
         fundacionNombre: nombreFundacion,
         destinoPago: `${metodoRecepcion} (${cuentaRecepcion})`,
         kits: estado.metaObjetivo,
@@ -286,6 +329,7 @@ export default function Home() {
     : 0;
   const activa = estado !== null && !ocultarActual;
   const paquetesFaltantes = estado ? Math.max(0, estado.metaObjetivo - estado.avanceActual) : 0;
+  const mismaSesion = Boolean(roles && estado && estado.verificador === roles.auditor.publicKey());
 
   return (
     <main className="min-h-screen bg-gradient-to-br from-[#0f0c29] via-[#1a1446] to-[#0d2b2a] text-white">
@@ -316,99 +360,116 @@ export default function Home() {
             </div>
             <div>
               <span className="font-black text-xl bg-gradient-to-r from-white via-fuchsia-200 to-cyan-200 bg-clip-text text-transparent">
-                RAÍZ · Donaciones por Metas
+                RAÍZ · Donaciones Verificables
               </span>
               <p className="text-xs text-indigo-200/80">
-                Paquetes completos para niños y desembolsos verificados
+                Seguridad de 3 firmas: Donante, Auditor y Fundación independientes
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            {wallet && balanceXlm !== null && (
-              <div className="px-4 py-2 rounded-2xl bg-white/10 border border-white/15">
-                <p className="text-[10px] uppercase text-cyan-200">Saldo en Billetera</p>
-                <p className="text-sm font-extrabold text-emerald-300">
-                  {formatCop(xlmToCop(balanceXlm))}{" "}
-                  <span className="text-xs font-normal text-indigo-200">
-                    ({balanceXlm.toFixed(0)} XLM)
-                  </span>
-                </p>
-              </div>
-            )}
-            <button
-              onClick={activarCuentaRapida}
-              disabled={loading}
-              className="px-5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-400 to-pink-500 text-zinc-950 font-extrabold text-xs sm:text-sm inline-flex items-center gap-2 shadow-lg cursor-pointer"
-            >
-              <Sparkles className="w-4 h-4" />
-              {demoKp ? "Cuenta Activa ✓" : "Activar Cuenta Rápida"}
-            </button>
-            <button
-              onClick={conectarFreighter}
-              className="px-4 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 border border-white/20 font-bold text-xs sm:text-sm inline-flex items-center gap-2 cursor-pointer"
-            >
-              <Wallet className="w-4 h-4 text-cyan-300" /> Freighter
-            </button>
-          </div>
+          <button
+            onClick={inicializar3CuentasReales}
+            disabled={loading}
+            className="px-5 py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-pink-500 hover:brightness-110 text-zinc-950 font-extrabold text-xs sm:text-sm inline-flex items-center gap-2 shadow-lg cursor-pointer"
+          >
+            <Sparkles className="w-4 h-4" />
+            {roles ? "3 Billeteras de Seguridad Activas ✓" : "1. Activar 3 Billeteras de Seguridad"}
+          </button>
         </div>
       </nav>
 
       <div className="max-w-6xl mx-auto px-6 lg:px-8 py-10 space-y-10">
-        {/* Propósito de la plataforma */}
-        <header className="p-8 md:p-10 rounded-3xl bg-gradient-to-r from-violet-600/25 via-fuchsia-600/20 to-cyan-600/25 border border-white/15 backdrop-blur-2xl space-y-4">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white/10 text-cyan-200 text-xs font-semibold">
-            <ShieldCheck className="w-4 h-4 text-emerald-300" />
-            ¿CÓMO FUNCIONA?
-          </div>
-          <h1 className="text-2xl md:text-4xl font-black leading-tight">
-            El dinero solo llega a la fundación cuando cada niño recibe su{" "}
-            <span className="bg-gradient-to-r from-amber-300 via-pink-300 to-cyan-300 bg-clip-text text-transparent">
-              paquete completo
+        {/* Panel de Seguridad de 3 Billeteras Independientes */}
+        <section className="p-6 md:p-8 rounded-3xl bg-white/[0.06] border border-white/15 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-extrabold uppercase tracking-wider text-cyan-300 flex items-center gap-2">
+              <KeyRound className="w-4 h-4" /> Arquitectura Anti-Fraude en Stellar (3 Llaves Separadas)
             </span>
-            .
-          </h1>
-          <p className="text-sm md:text-base text-indigo-100/85 max-w-3xl leading-relaxed">
-            Un puente transparente entre <strong>donantes</strong> y <strong>fundaciones</strong>: el donante patrocina paquetes exactos en Pesos Colombianos (COP), el contrato retiene los fondos y los libera a la fundación una vez confirmada la entrega a los niños.
-          </p>
-        </header>
+            <span className="text-xs text-indigo-200/75">
+              Nadie puede fingir ser la fundación ni aprobarse sus propios paquetes
+            </span>
+          </div>
 
-        {/* Selector de Perfil / Vista */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-2.5 rounded-2xl bg-black/35 border border-white/15">
+          <div className="grid md:grid-cols-3 gap-4 text-xs">
+            <div className="p-4 rounded-2xl bg-black/30 border border-pink-500/30 space-y-1">
+              <span className="font-bold text-pink-300">1. Billetera Donante (Aporta)</span>
+              <p className="font-mono text-[11px] text-indigo-200/80">
+                {roles ? `${roles.donante.publicKey().slice(0, 10)}...${roles.donante.publicKey().slice(-8)}` : "Sin activar"}
+              </p>
+              <p className="font-extrabold text-emerald-300 text-sm">
+                {roles ? formatCop(xlmToCop(saldos.donante)) : "$0 COP"}
+              </p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-black/30 border border-amber-400/30 space-y-1">
+              <span className="font-bold text-amber-300">2. Billetera Auditor (Verifica)</span>
+              <p className="font-mono text-[11px] text-indigo-200/80">
+                {roles ? `${roles.auditor.publicKey().slice(0, 10)}...${roles.auditor.publicKey().slice(-8)}` : "Sin activar"}
+              </p>
+              <p className="text-indigo-200/80">Única autorizada para firmar actas</p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-black/30 border border-emerald-400/30 space-y-1">
+              <span className="font-bold text-emerald-300">3. Billetera Fundación (Recibe)</span>
+              <p className="font-mono text-[11px] text-indigo-200/80">
+                {roles ? `${roles.fundacion.publicKey().slice(0, 10)}...${roles.fundacion.publicKey().slice(-8)}` : "Sin activar"}
+              </p>
+              <p className="font-extrabold text-emerald-300 text-sm">
+                {roles ? formatCop(xlmToCop(saldos.fundacion)) : "$0 COP"}
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Menú de 4 Vistas Separadas por Rol */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 p-2.5 rounded-2xl bg-black/35 border border-white/15">
           <button
             onClick={() => setVista("donante")}
-            className={`py-4 px-5 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2.5 transition cursor-pointer ${
+            className={`py-3.5 px-4 rounded-xl font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition cursor-pointer ${
               vista === "donante"
                 ? "bg-gradient-to-r from-pink-500 to-orange-400 text-white shadow-lg"
                 : "text-indigo-200 hover:bg-white/10"
             }`}
           >
             <HandHeart className="w-4 h-4" />
-            Vista Donante · Patrocinar
+            1. Donante · Aportar
+          </button>
+
+          <button
+            onClick={() => setVista("auditor")}
+            className={`py-3.5 px-4 rounded-xl font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition cursor-pointer ${
+              vista === "auditor"
+                ? "bg-gradient-to-r from-amber-400 to-orange-500 text-zinc-950 shadow-lg"
+                : "text-indigo-200 hover:bg-white/10"
+            }`}
+          >
+            <UserCheck className="w-4 h-4" />
+            2. Auditor · Verificar
           </button>
 
           <button
             onClick={() => setVista("fundacion")}
-            className={`py-4 px-5 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2.5 transition cursor-pointer ${
+            className={`py-3.5 px-4 rounded-xl font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition cursor-pointer ${
               vista === "fundacion"
                 ? "bg-gradient-to-r from-cyan-400 to-blue-500 text-zinc-950 shadow-lg"
                 : "text-indigo-200 hover:bg-white/10"
             }`}
           >
             <Building2 className="w-4 h-4" />
-            Vista Fundación · Entregas y Cobro
+            3. Fundación · Cobrar
           </button>
 
           <button
             onClick={() => setVista("historial")}
-            className={`py-4 px-5 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2.5 transition cursor-pointer ${
+            className={`py-3.5 px-4 rounded-xl font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition cursor-pointer ${
               vista === "historial"
                 ? "bg-gradient-to-r from-emerald-400 to-teal-400 text-zinc-950 shadow-lg"
                 : "text-indigo-200 hover:bg-white/10"
             }`}
           >
             <Table className="w-4 h-4" />
-            Historial y Excel ({historial.length})
+            4. Historial y Excel ({historial.length})
           </button>
         </div>
 
@@ -417,7 +478,7 @@ export default function Home() {
         {error && <div className="p-5 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-rose-100 text-sm">{error}</div>}
 
         {/* ========================================================= */}
-        {/* VISTA 1: DONANTE (PATROCINAR PAQUETES PARA NIÑOS)         */}
+        {/* VISTA 1: DONANTE                                          */}
         {/* ========================================================= */}
         {vista === "donante" && (
           <div className="space-y-8">
@@ -425,11 +486,10 @@ export default function Home() {
               <div className="border-b border-white/10 pb-5">
                 <h2 className="text-2xl font-black">Patrocinar paquetes completos para los niños</h2>
                 <p className="text-sm text-indigo-200/80 mt-1.5">
-                  Cada paquete equivale exactamente a 1 niño beneficiado con todos los artículos completos.
+                  Tu aporte queda custodiado en el contrato. La fundación no puede tocar un solo peso hasta que el auditor valide la entrega.
                 </p>
               </div>
 
-              {/* Selección de Paquetes */}
               <div className="grid md:grid-cols-3 gap-5">
                 {KITS.map((k) => (
                   <button
@@ -458,19 +518,17 @@ export default function Home() {
                 ))}
               </div>
 
-              {/* Datos de Donante y Campaña */}
               <div className="grid md:grid-cols-2 gap-6">
                 <div className="space-y-2">
-                  <label className="block text-xs font-semibold text-indigo-100">Tu nombre o empresa donante</label>
-                  <input type="text" value={donante} onChange={(e) => setDonante(e.target.value)} required className="w-full px-4 py-3.5 rounded-xl bg-black/35 border border-white/15 text-sm" />
+                  <label className="block text-xs font-semibold text-indigo-100">Nombre del Donante</label>
+                  <input type="text" value={donanteNombre} onChange={(e) => setDonanteNombre(e.target.value)} required className="w-full px-4 py-3.5 rounded-xl bg-black/35 border border-white/15 text-sm" />
                 </div>
                 <div className="space-y-2">
-                  <label className="block text-xs font-semibold text-indigo-100">Campaña o destino social</label>
+                  <label className="block text-xs font-semibold text-indigo-100">Campaña Social</label>
                   <input type="text" value={titulo} onChange={(e) => setTitulo(e.target.value)} required className="w-full px-4 py-3.5 rounded-xl bg-black/35 border border-white/15 text-sm" />
                 </div>
               </div>
 
-              {/* Cantidad de niños y conversión monetaria */}
               <div className="p-6 md:p-8 rounded-2xl bg-black/30 border border-white/15 space-y-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <span className="text-base font-bold flex items-center gap-2">
@@ -508,56 +566,38 @@ export default function Home() {
                     </div>
                   </div>
                 </div>
-
-                <div className="flex flex-wrap justify-between gap-2 text-xs text-indigo-200/80 pt-2 border-t border-white/10">
-                  <span>Cálculo exacto: {ninosNum} niños × {formatCop(kitSel.costoCop)} = {formatCop(totalCop)}</span>
-                  <span>Tasa base: 1 XLM = $500 COP · 1 USD ≈ $4.350 COP</span>
-                </div>
               </div>
 
-              {!wallet && (
+              {!roles && (
                 <div className="p-4 rounded-xl bg-amber-400/15 border border-amber-400/35 text-amber-200 text-xs flex items-center gap-2.5">
                   <AlertCircle className="w-4 h-4 shrink-0" />
-                  Haz clic en el botón amarillo <strong>&quot;Activar Cuenta Rápida&quot;</strong> arriba a la derecha para habilitar el envío.
+                  Haz clic en <strong>&quot;1. Activar 3 Billeteras de Seguridad&quot;</strong> arriba a la derecha para iniciar.
                 </div>
               )}
 
-              <button type="submit" disabled={loading || !wallet} className="w-full py-4 rounded-2xl bg-gradient-to-r from-pink-500 to-orange-400 hover:brightness-110 disabled:opacity-40 font-extrabold text-base inline-flex items-center justify-center gap-2 shadow-lg cursor-pointer">
+              <button type="submit" disabled={loading || !roles} className="w-full py-4 rounded-2xl bg-gradient-to-r from-pink-500 to-orange-400 hover:brightness-110 disabled:opacity-40 font-extrabold text-base inline-flex items-center justify-center gap-2 shadow-lg cursor-pointer">
                 Aportar {formatCop(totalCop)} para {ninosNum} Niños <ArrowRight className="w-5 h-5" />
               </button>
             </form>
 
-            {/* Comprobante limpio para el Donante (no lo manda a cobrar como fundación) */}
             {donacionConfirmada && (
-              <section className="p-8 rounded-3xl bg-emerald-500/15 border border-emerald-400/40 space-y-4 shadow-xl">
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <CheckCircle2 className="w-8 h-8 text-emerald-300 shrink-0" />
-                    <div>
-                      <h3 className="text-lg font-black text-white">
-                        ¡Aporte asegurado! Tus {formatCop(donacionConfirmada.cop)} están protegidos
-                      </h3>
-                      <p className="text-xs text-emerald-100/85 mt-0.5">
-                        Patrocinaste <strong>{donacionConfirmada.ninos} paquetes ({donacionConfirmada.paquete})</strong> para {donacionConfirmada.ninos} niños. La fundación recibirá el dinero cuando entregue los {donacionConfirmada.ninos} paquetes.
-                      </p>
-                    </div>
+              <section className="p-8 rounded-3xl bg-emerald-500/15 border border-emerald-400/40 flex flex-wrap items-center justify-between gap-4 shadow-xl">
+                <div className="flex items-center gap-3">
+                  <CheckCircle2 className="w-8 h-8 text-emerald-300 shrink-0" />
+                  <div>
+                    <h3 className="text-lg font-black">¡Aporte custodiado en el smart contract!</h3>
+                    <p className="text-xs text-emerald-100/85 mt-0.5">
+                      Tus {formatCop(donacionConfirmada.cop)} quedaron bloqueados. Ahora el <strong>Auditor</strong> debe verificar la entrega de los {donacionConfirmada.ninos} paquetes.
+                    </p>
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    <a
-                      href={`https://stellar.expert/explorer/testnet/tx/${donacionConfirmada.hash}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 font-bold text-xs inline-flex items-center gap-1.5"
-                    >
-                      Ver Comprobante en Red <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                    <button
-                      onClick={() => setVista("fundacion")}
-                      className="px-4 py-2.5 rounded-xl bg-cyan-400 text-zinc-950 font-extrabold text-xs cursor-pointer"
-                    >
-                      Simular Vista de la Fundación →
-                    </button>
-                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <a href={`https://stellar.expert/explorer/testnet/tx/${donacionConfirmada.hash}`} target="_blank" rel="noreferrer" className="px-4 py-2.5 rounded-xl bg-white/15 font-bold text-xs inline-flex items-center gap-1.5">
+                    Ver en Stellar <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                  <button onClick={() => setVista("auditor")} className="px-4 py-2.5 rounded-xl bg-amber-400 text-zinc-950 font-extrabold text-xs cursor-pointer">
+                    Ir a Vista Auditor →
+                  </button>
                 </div>
               </section>
             )}
@@ -565,19 +605,116 @@ export default function Home() {
         )}
 
         {/* ========================================================= */}
-        {/* VISTA 2: FUNDACIÓN (ENTREGAS REALES Y DESEMBOLSO)         */}
+        {/* VISTA 2: AUDITOR VERIFICADOR (ÚNICO QUE VALIDA ENTREGAS)  */}
+        {/* ========================================================= */}
+        {vista === "auditor" && (
+          <div className="space-y-8">
+            {activa && estado ? (
+              <section className="p-8 md:p-10 rounded-3xl bg-white/[0.08] backdrop-blur-2xl border border-white/15 space-y-8 shadow-2xl">
+                <div className="border-b border-white/10 pb-5">
+                  <span className="text-xs font-extrabold uppercase text-amber-300 flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4" /> Panel Exclusivo del Verificador Comunitario / Auditor
+                  </span>
+                  <h2 className="text-2xl font-black mt-1">{estado.titulo}</h2>
+                  <p className="text-xs text-indigo-200/80 mt-1">
+                    La fundación <strong>no puede</strong> auto-aprobarse. Solo tu firma criptográfica de auditor desbloquea el progreso.
+                  </p>
+                </div>
+
+                {!mismaSesion && (
+                  <div className="p-4 rounded-xl bg-rose-500/20 border border-rose-400/40 text-rose-100 text-xs">
+                    Esta campaña en el contrato pertenece a una sesión anterior. Ve a <strong>&quot;1. Donante · Aportar&quot;</strong> y crea una donación con tus 3 billeteras activas.
+                  </div>
+                )}
+
+                <div className="p-6 rounded-2xl bg-black/30 border border-white/10 space-y-3">
+                  <div className="flex justify-between text-sm">
+                    <span>Paquetes verificados: <strong>{estado.avanceActual}</strong> de <strong>{estado.metaObjetivo} paquetes</strong> ({estado.avanceActual} niños)</span>
+                    <span className="font-extrabold text-amber-300">{pct}% verificado</span>
+                  </div>
+                  <div className="w-full h-4 bg-black/50 rounded-full overflow-hidden p-0.5">
+                    <div className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-500" style={{ width: `${pct}%` }} />
+                  </div>
+                </div>
+
+                {!estado.liberado && paquetesFaltantes > 0 ? (
+                  <div className="space-y-5">
+                    <div className="space-y-2">
+                      <label className="block text-xs font-semibold text-indigo-100">
+                        Código de Acta o Evidencia Física de Entrega (Obligatorio):
+                      </label>
+                      <input
+                        type="text"
+                        value={evidenciaActa}
+                        onChange={(e) => setEvidenciaActa(e.target.value)}
+                        placeholder="Ej. ACTA-01 · Planilla firmada por padres"
+                        className="w-full px-4 py-3.5 rounded-xl bg-black/35 border border-white/15 text-sm"
+                      />
+                    </div>
+
+                    <div className="grid md:grid-cols-2 gap-4">
+                      <div className="flex gap-2">
+                        <input
+                          type="number"
+                          min="1"
+                          max={paquetesFaltantes}
+                          value={paquetesInput}
+                          onChange={(e) => setPaquetesInput(e.target.value)}
+                          className="w-full px-4 py-3.5 rounded-xl bg-black/40 border border-white/15 text-sm font-bold"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => registrarEntregasComoAuditor(parseInt(paquetesInput, 10) || 1)}
+                          disabled={loading || !mismaSesion}
+                          className="px-5 py-3.5 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-40 font-bold text-xs whitespace-nowrap cursor-pointer"
+                        >
+                          Validar {Math.min(Math.max(1, parseInt(paquetesInput, 10) || 1), paquetesFaltantes)} paquetes
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => registrarEntregasComoAuditor(paquetesFaltantes)}
+                        disabled={loading || !mismaSesion}
+                        className="py-3.5 px-5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 disabled:opacity-40 text-zinc-950 font-extrabold text-xs cursor-pointer"
+                      >
+                        Firmar Acta Completa ({paquetesFaltantes} paquetes restantes)
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-5 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 flex flex-wrap items-center justify-between gap-4">
+                    <span className="text-sm font-bold text-emerald-200">
+                      ✓ El 100% de los paquetes ({estado.metaObjetivo} niños) ya fueron verificados en blockchain.
+                    </span>
+                    <button onClick={() => setVista("fundacion")} className="px-4 py-2.5 rounded-xl bg-cyan-400 text-zinc-950 font-extrabold text-xs cursor-pointer">
+                      Ir a Vista Fundación para Desembolso →
+                    </button>
+                  </div>
+                )}
+              </section>
+            ) : (
+              <div className="p-10 rounded-3xl bg-white/[0.06] border border-dashed border-white/20 text-center space-y-3">
+                <p className="font-bold text-lg">No hay entregas pendientes por auditar</p>
+                <button onClick={() => setVista("donante")} className="px-5 py-3 rounded-xl bg-pink-500 font-bold text-xs cursor-pointer">Ir a Vista Donante</button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ========================================================= */}
+        {/* VISTA 3: FUNDACIÓN (COBRO PROTEGIDO)                      */}
         {/* ========================================================= */}
         {vista === "fundacion" && (
           <div className="space-y-8">
-            {/* Cuenta receptora de la Fundación */}
             <section className="p-8 md:p-10 rounded-3xl bg-white/[0.08] backdrop-blur-2xl border border-white/15 space-y-6 shadow-2xl">
               <div className="border-b border-white/10 pb-4">
                 <h2 className="text-2xl font-black flex items-center gap-2.5">
                   <Landmark className="w-6 h-6 text-emerald-300" />
-                  Cuenta de recepción de la fundación
+                  Cuenta receptora de la fundación
                 </h2>
                 <p className="text-sm text-indigo-200/80 mt-1">
-                  Aquí se deposita el dinero una vez que confirmas la entrega de todos los paquetes a los niños.
+                  El contrato solo envía los fondos a la billetera registrada de la fundación cuando el Auditor firma el 100%.
                 </p>
               </div>
 
@@ -587,7 +724,7 @@ export default function Home() {
                   <input type="text" value={nombreFundacion} onChange={(e) => setNombreFundacion(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-black/35 border border-white/15 text-sm" />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-indigo-100">Canal de Desembolso</label>
+                  <label className="block text-xs font-semibold text-indigo-100">Canal de Retiro en Colombia</label>
                   <select value={metodoRecepcion} onChange={(e) => setMetodoRecepcion(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-[#16123b] border border-white/15 text-sm text-white">
                     <option value="Billetera Digital Stellar + Retiro a Bancolombia / Nequi">Billetera Stellar → Bancolombia / Nequi</option>
                     <option value="Billetera Digital Stellar + Retiro a Daviplata">Billetera Stellar → Daviplata</option>
@@ -601,152 +738,66 @@ export default function Home() {
               </div>
             </section>
 
-            {/* Control de Paquetes Entregados y Desembolso */}
             {activa && estado ? (
-              <section className="p-8 md:p-10 rounded-3xl bg-white/[0.08] backdrop-blur-2xl border border-white/15 space-y-8 shadow-2xl">
+              <section className="p-8 md:p-10 rounded-3xl bg-white/[0.08] backdrop-blur-2xl border border-white/15 space-y-6 shadow-2xl">
                 <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
                   <div>
                     <span className={`text-xs font-bold uppercase flex items-center gap-1.5 ${estado.liberado ? "text-emerald-300" : "text-amber-300"}`}>
                       <Award className="w-4 h-4" />
-                      {estado.liberado ? "META FINALIZADA Y AUDITADA" : "META EN EJECUCIÓN"}
+                      {estado.liberado ? "DESEMBOLSO COMPLETADO" : "ESPERANDO VALIDACIÓN DEL AUDITOR"}
                     </span>
-                    <h3 className="text-2xl font-black mt-1.5">{estado.titulo}</h3>
-                    <p className="text-xs text-indigo-200/80 mt-1">
-                      Meta comprometida: <strong>{estado.metaObjetivo} paquetes completos</strong> (para {estado.metaObjetivo} niños)
-                    </p>
+                    <h3 className="text-2xl font-black mt-1">{estado.titulo}</h3>
                   </div>
 
-                  <div className="flex items-center gap-3">
-                    <div className="px-5 py-3.5 rounded-2xl bg-black/40 border border-white/15">
-                      <p className="text-xs text-indigo-200">Presupuesto asignado:</p>
-                      <p className="text-2xl font-black text-emerald-300">{formatCop(xlmToCop(estado.montoRetenidoXlm))}</p>
-                    </div>
-                    <div className={`px-4 py-3.5 rounded-2xl border font-extrabold text-xs flex items-center gap-2 ${estado.liberado ? "bg-emerald-400/25 border-emerald-300/50 text-emerald-200" : "bg-amber-400/20 border-amber-300/40 text-amber-200"}`}>
-                      {estado.liberado ? <><Unlock className="w-4 h-4" /> DINERO ENVIADO</> : <><Lock className="w-4 h-4" /> PROTEGIDO</>}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Progreso real en paquetes y niños */}
-                <div className="p-6 rounded-2xl bg-black/30 border border-white/10 space-y-3">
-                  <div className="flex flex-wrap justify-between items-center gap-2 text-sm">
-                    <span>
-                      Entregados: <strong className="text-white text-base">{estado.avanceActual}</strong> de{" "}
-                      <strong className="text-white text-base">{estado.metaObjetivo} paquetes</strong>{" "}
-                      ({estado.avanceActual} de {estado.metaObjetivo} niños atendidos)
-                    </span>
-                    <span className="font-extrabold text-emerald-300">
-                      {paquetesFaltantes > 0 ? `Faltan ${paquetesFaltantes} paquetes` : "¡Todos entregados!"}
-                    </span>
-                  </div>
-                  <div className="w-full h-4 bg-black/50 rounded-full overflow-hidden p-0.5">
-                    <div className="h-full rounded-full bg-gradient-to-r from-pink-500 via-amber-400 to-emerald-400 transition-all duration-500" style={{ width: `${pct}%` }} />
+                  <div className="px-5 py-3.5 rounded-2xl bg-black/40 border border-white/15">
+                    <p className="text-xs text-indigo-200">Fondos asignados a la fundación:</p>
+                    <p className="text-2xl font-black text-emerald-300">{formatCop(xlmToCop(estado.montoRetenidoXlm))}</p>
                   </div>
                 </div>
 
                 {!estado.liberado ? (
-                  <div className="grid md:grid-cols-2 gap-6">
-                    {/* Bloque izquierdo: Registrar paquetes reales */}
-                    <div className="p-6 rounded-2xl bg-black/25 border border-white/10 space-y-4">
-                      <h4 className="font-bold text-base flex items-center gap-2">
-                        <CheckSquare className="w-5 h-5 text-cyan-300" />
-                        Registrar paquetes entregados a niños
-                      </h4>
-                      <p className="text-xs text-indigo-200/80">
-                        Ingresa cuántos paquetes completos entregaste hoy (1 paquete = 1 niño):
-                      </p>
-
-                      <div className="flex gap-2">
-                        <input
-                          type="number"
-                          min="1"
-                          max={paquetesFaltantes || 1}
-                          value={paquetesEntregadosInput}
-                          onChange={(e) => setPaquetesEntregadosInput(e.target.value)}
-                          disabled={loading || paquetesFaltantes === 0}
-                          className="w-full px-4 py-3 rounded-xl bg-black/40 border border-white/15 text-sm font-bold"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => registrarEntregas(parseInt(paquetesEntregadosInput, 10) || 1)}
-                          disabled={loading || paquetesFaltantes === 0}
-                          className="px-5 py-3 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-40 font-bold text-xs whitespace-nowrap cursor-pointer"
-                        >
-                          Registrar {Math.min(Math.max(1, parseInt(paquetesEntregadosInput, 10) || 1), paquetesFaltantes || 1)} paquetes
-                        </button>
-                      </div>
-
-                      {paquetesFaltantes > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => registrarEntregas(paquetesFaltantes)}
-                          disabled={loading}
-                          className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 hover:brightness-110 text-zinc-950 font-extrabold text-xs cursor-pointer"
-                        >
-                          Confirmar entrega de los {paquetesFaltantes} paquetes restantes ({paquetesFaltantes} niños)
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Bloque derecho: Solicitar desembolso */}
-                    <div className="p-6 rounded-2xl bg-black/25 border border-white/10 flex flex-col justify-between space-y-4">
-                      <div className="space-y-2">
-                        <h4 className="font-bold text-base text-emerald-300">Desembolso a la fundación</h4>
-                        <p className="text-xs text-indigo-200/85 leading-relaxed">
-                          Se transferirán <strong>{formatCop(xlmToCop(estado.montoRetenidoXlm))}</strong> a <strong>{nombreFundacion}</strong> ({cuentaRecepcion}) en cuanto los {estado.metaObjetivo} paquetes estén entregados.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={cobrarMeta}
-                        disabled={loading || estado.avanceActual < estado.metaObjetivo}
-                        className="w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 disabled:opacity-35 text-zinc-950 font-black text-sm inline-flex items-center justify-center gap-2 shadow-lg cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-5 h-5" />
-                        {paquetesFaltantes === 0
-                          ? `Recibir ${formatCop(xlmToCop(estado.montoRetenidoXlm))} Ahora`
-                          : `Faltan ${paquetesFaltantes} paquetes para liberar`}
-                      </button>
-                    </div>
+                  <div className="space-y-4">
+                    <p className="text-sm text-indigo-100/85">
+                      Progreso aprobado por el auditor: <strong>{estado.avanceActual} de {estado.metaObjetivo} paquetes</strong> ({pct}%).
+                    </p>
+                    <button
+                      type="button"
+                      onClick={cobrarComoFundacion}
+                      disabled={loading || estado.avanceActual < estado.metaObjetivo || !mismaSesion}
+                      className="w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 disabled:opacity-35 text-zinc-950 font-black text-sm inline-flex items-center justify-center gap-2 shadow-lg cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-5 h-5" />
+                      {paquetesFaltantes === 0
+                        ? `Retirar ${formatCop(xlmToCop(estado.montoRetenidoXlm))} a ${nombreFundacion}`
+                        : `Bloqueado: Faltan ${paquetesFaltantes} paquetes por validar por el Auditor`}
+                    </button>
                   </div>
                 ) : (
                   <div className="p-6 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 flex flex-wrap items-center justify-between gap-4">
                     <div>
-                      <h4 className="font-black text-base text-white">¡Dinero transferido a {nombreFundacion}!</h4>
-                      <p className="text-xs text-emerald-100/85 mt-1">
-                        El certificado y el registro quedaron archivados en &quot;Historial y Excel&quot;.
-                      </p>
+                      <h4 className="font-black text-base text-white">¡Fondos recibidos en la billetera de {nombreFundacion}!</h4>
+                      <p className="text-xs text-emerald-100/85 mt-1">Saldo actualizado arriba en la tarjeta &quot;3. Billetera Fundación&quot;.</p>
                     </div>
-                    <div className="flex flex-wrap gap-3">
-                      <button onClick={() => setVista("historial")} className="px-4 py-3 rounded-xl bg-white/15 hover:bg-white/25 font-bold text-xs cursor-pointer">
-                        Ver Certificado y Excel
-                      </button>
-                      <button
-                        onClick={() => { setOcultarActual(true); setDiploma(null); setDonacionConfirmada(null); setTitulo(""); setVista("donante"); }}
-                        className="px-4 py-3 rounded-xl bg-gradient-to-r from-amber-400 to-pink-500 text-zinc-950 font-black text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <PlusCircle className="w-4 h-4" /> Abrir Nueva Meta
+                    <div className="flex gap-3">
+                      <button onClick={() => setVista("historial")} className="px-4 py-3 rounded-xl bg-white/15 font-bold text-xs cursor-pointer">Ver Certificado y Excel</button>
+                      <button onClick={() => { setOcultarActual(true); setDiploma(null); setDonacionConfirmada(null); setVista("donante"); }} className="px-4 py-3 rounded-xl bg-gradient-to-r from-amber-400 to-pink-500 text-zinc-950 font-black text-xs inline-flex items-center gap-1.5 cursor-pointer">
+                        <PlusCircle className="w-4 h-4" /> Nueva Campaña
                       </button>
                     </div>
                   </div>
                 )}
               </section>
             ) : (
-              <div className="p-10 rounded-3xl bg-white/[0.06] border border-dashed border-white/20 text-center space-y-4">
-                <p className="font-bold text-lg">No hay ninguna campaña activa por entregar</p>
-                <p className="text-sm text-indigo-200/80 max-w-md mx-auto">
-                  Cuando un donante patrocine paquetes desde la &quot;Vista Donante&quot;, aparecerán aquí para gestionar su entrega a los niños.
-                </p>
-                <button onClick={() => setVista("donante")} className="px-5 py-3 rounded-xl bg-pink-500 font-bold text-xs cursor-pointer">
-                  Ir a Vista Donante
-                </button>
+              <div className="p-10 rounded-3xl bg-white/[0.06] border border-dashed border-white/20 text-center space-y-3">
+                <p className="font-bold text-lg">No hay desembolsos activos</p>
+                <button onClick={() => setVista("donante")} className="px-5 py-3 rounded-xl bg-pink-500 font-bold text-xs cursor-pointer">Ir a Vista Donante</button>
               </div>
             )}
           </div>
         )}
 
         {/* ========================================================= */}
-        {/* VISTA 3: HISTORIAL Y EXCEL FORMATEADO                     */}
+        {/* VISTA 4: HISTORIAL Y EXCEL                                */}
         {/* ========================================================= */}
         {vista === "historial" && (
           <div className="space-y-8">
@@ -757,7 +808,7 @@ export default function Home() {
                     <FileBadge2 className="w-8 h-8 text-emerald-300" />
                     <div>
                       <h3 className="font-black text-lg">CERTIFICADO OFICIAL DE IMPACTO SOCIAL CUMPLIDO ({diploma.id})</h3>
-                      <p className="text-xs text-emerald-300 mt-0.5">Fecha de emisión: {diploma.fecha} · {diploma.fundacionNombre}</p>
+                      <p className="text-xs text-emerald-300 mt-0.5">Fecha: {diploma.fecha} · {diploma.fundacionNombre}</p>
                     </div>
                   </div>
                   <div className="flex gap-2 no-print">
