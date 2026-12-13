@@ -7,7 +7,7 @@ import {
   HeartHandshake, CheckCircle2, Lock, Unlock, RefreshCw, ExternalLink,
   Wallet, Sparkles, ArrowRight, Coins, Award, FileBadge2, Printer,
   PackageCheck, PlusCircle, Download, Table, Users, CheckSquare, Calendar,
-  Building2, ShieldCheck, Landmark,
+  Building2, ShieldCheck, Landmark, AlertCircle,
 } from "lucide-react";
 import {
   CONTRACT_ID, XLM_SAC, RPC_URL, KITS, RegistroExcel,
@@ -24,6 +24,24 @@ interface CampanaEstado {
   liberado: boolean;
 }
 
+const REGISTRO_INICIAL: RegistroExcel[] = [
+  {
+    id: "META-001",
+    fecha: "10/12/2026",
+    categoria: "Paquete de Higiene y Aseo",
+    programa: "Jornada Higiene Patio Bonito",
+    donante: "Empresa Aliada Bogotá",
+    fundacionNombre: "Fundación Semillas de Amor",
+    destinoPago: "Bancolombia / Stellar",
+    kits: 45,
+    montoCop: 675000,
+    montoXlm: 1350,
+    montoUsd: 155.17,
+    estado: "100% Cumplida y Cobrada",
+    txHash: "sample-001",
+  },
+];
+
 export default function Home() {
   const [pestana, setPestana] = useState<"donar" | "fundacion" | "historial">("donar");
   const [wallet, setWallet] = useState("");
@@ -35,36 +53,31 @@ export default function Home() {
   const [error, setError] = useState("");
   const [ocultarActual, setOcultarActual] = useState(false);
 
-  // Datos del formulario Donante
   const [kitSel, setKitSel] = useState(KITS[0]);
   const [ninos, setNinos] = useState("20");
   const [donante, setDonante] = useState("Aliado Solidario Colombia");
   const [titulo, setTitulo] = useState("Entrega Mensual Hogares Infantiles");
 
-  // Datos de destino de dinero de la Fundacion
   const [nombreFundacion, setNombreFundacion] = useState("Fundación Semillas de Amor");
   const [metodoRecepcion, setMetodoRecepcion] = useState("Billetera Digital Stellar + Retiro a Bancolombia / Nequi");
   const [cuentaRecepcion, setCuentaRecepcion] = useState("Nequi / Ahorros 300-456-7890");
   const [incremento, setIncremento] = useState("10");
   const [diploma, setDiploma] = useState<RegistroExcel | null>(null);
+  const [historial, setHistorial] = useState<RegistroExcel[]>(REGISTRO_INICIAL);
 
-  const [historial, setHistorial] = useState<RegistroExcel[]>([
-    {
-      id: "META-001",
-      fecha: "10/12/2026",
-      categoria: "Paquete de Higiene y Aseo",
-      programa: "Jornada Higiene Patio Bonito",
-      donante: "Empresa Aliada Bogotá",
-      fundacionNombre: "Fundación Semillas de Amor",
-      destinoPago: "Bancolombia / Stellar",
-      kits: 45,
-      montoCop: 675000,
-      montoXlm: 1350,
-      montoUsd: 155.17,
-      estado: "100% Cumplida y Cobrada",
-      txHash: "sample-001",
-    },
-  ]);
+  useEffect(() => {
+    try {
+      const guardado = localStorage.getItem("raiz_historial_metas");
+      if (guardado) setHistorial(JSON.parse(guardado));
+    } catch { /* ignore */ }
+  }, []);
+
+  const guardarHistorial = (nuevaLista: RegistroExcel[]) => {
+    setHistorial(nuevaLista);
+    try {
+      localStorage.setItem("raiz_historial_metas", JSON.stringify(nuevaLista));
+    } catch { /* ignore */ }
+  };
 
   const server = new StellarSdk.rpc.Server(RPC_URL);
   const ninosNum = Math.max(1, parseInt(ninos, 10) || 1);
@@ -240,7 +253,7 @@ export default function Home() {
         estado: "100% Cumplida y Cobrada",
         txHash: hash,
       };
-      setHistorial((prev) => [nuevo, ...prev]);
+      guardarHistorial([nuevo, ...historial]);
       setDiploma(nuevo);
     }
   };
@@ -252,6 +265,25 @@ export default function Home() {
 
   return (
     <main className="min-h-screen bg-gradient-to-br from-[#0f0c29] via-[#1a1446] to-[#0d2b2a] text-white">
+      {/* Estilos exclusivos para imprimir SOLO el diploma limpio */}
+      <style>{`
+        @media print {
+          body * { visibility: hidden; }
+          #diploma-imprimible, #diploma-imprimible * { visibility: visible; }
+          #diploma-imprimible {
+            position: fixed;
+            left: 0;
+            top: 0;
+            width: 100%;
+            background: #ffffff !important;
+            color: #111827 !important;
+            border: 3px solid #059669 !important;
+            box-shadow: none !important;
+          }
+          .no-print { display: none !important; }
+        }
+      `}</style>
+
       {/* Barra Superior */}
       <nav className="border-b border-white/10 bg-white/[0.04] backdrop-blur-xl">
         <div className="max-w-6xl mx-auto px-6 py-4 flex flex-wrap items-center justify-between gap-4">
@@ -318,7 +350,7 @@ export default function Home() {
           </p>
         </header>
 
-        {/* MENÚ DE NAVEGACIÓN POR PESTAÑAS (CADA COSA EN SU LUGAR) */}
+        {/* MENÚ DE NAVEGACIÓN POR PESTAÑAS */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-2 rounded-2xl bg-black/35 border border-white/15">
           <button
             onClick={() => setPestana("donar")}
@@ -361,9 +393,7 @@ export default function Home() {
         {msg && <div className="p-4 rounded-2xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-100 text-sm font-semibold">{msg}</div>}
         {error && <div className="p-4 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-rose-100 text-sm">{error}</div>}
 
-        {/* ========================================================= */}
-        {/* PESTAÑA 1: ARMAR DONACIÓN                                  */}
-        {/* ========================================================= */}
+        {/* PESTAÑA 1: ARMAR DONACIÓN */}
         {pestana === "donar" && (
           <form onSubmit={crearMeta} className="p-6 md:p-8 rounded-3xl bg-white/[0.08] backdrop-blur-2xl border border-white/15 space-y-6 shadow-2xl">
             <div className="border-b border-white/10 pb-4">
@@ -412,7 +442,6 @@ export default function Home() {
               </div>
             </div>
 
-            {/* Cantidad de niños + Conversión lado a lado */}
             <div className="p-5 rounded-2xl bg-black/30 border border-white/15 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm font-bold flex items-center gap-2">
@@ -457,18 +486,22 @@ export default function Home() {
               </div>
             </div>
 
+            {!wallet && (
+              <div className="p-3.5 rounded-xl bg-amber-400/15 border border-amber-400/35 text-amber-200 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                Haz clic en el botón amarillo <strong>&quot;1. Activar Cuenta Rápida&quot;</strong> arriba a la derecha para habilitar el envío.
+              </div>
+            )}
+
             <button type="submit" disabled={loading || !wallet} className="w-full py-4 rounded-2xl bg-gradient-to-r from-pink-500 to-orange-400 hover:brightness-110 disabled:opacity-40 font-extrabold text-base inline-flex items-center justify-center gap-2 shadow-lg cursor-pointer">
               Guardar {formatCop(totalCop)} para {ninosNum} Niños <ArrowRight className="w-5 h-5" />
             </button>
           </form>
         )}
 
-        {/* ========================================================= */}
-        {/* PESTAÑA 2: ENTREGAS Y COBRO DE LA FUNDACIÓN               */}
-        {/* ========================================================= */}
+        {/* PESTAÑA 2: ENTREGAS Y COBRO DE LA FUNDACIÓN */}
         {pestana === "fundacion" && (
           <div className="space-y-6">
-            {/* Dónde recibe el dinero la fundación */}
             <section className="p-6 md:p-8 rounded-3xl bg-white/[0.08] backdrop-blur-2xl border border-white/15 space-y-5 shadow-2xl">
               <div className="border-b border-white/10 pb-4">
                 <h2 className="text-xl font-black flex items-center gap-2">
@@ -507,13 +540,13 @@ export default function Home() {
               </div>
             </section>
 
-            {/* Estado de la meta y botones de entrega/cobro */}
             {activa && estado ? (
               <section className="p-6 md:p-8 rounded-3xl bg-white/[0.08] backdrop-blur-2xl border border-white/15 space-y-6 shadow-2xl">
                 <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
                   <div>
-                    <span className="text-xs font-bold uppercase text-amber-300 flex items-center gap-1">
-                      <Award className="w-4 h-4" /> Meta en Curso
+                    <span className={`text-xs font-bold uppercase flex items-center gap-1 ${estado.liberado ? "text-emerald-300" : "text-amber-300"}`}>
+                      <Award className="w-4 h-4" />
+                      {estado.liberado ? "META FINALIZADA Y AUDITADA" : "META EN CURSO"}
                     </span>
                     <h3 className="text-2xl font-black mt-1">{estado.titulo}</h3>
                   </div>
@@ -529,7 +562,6 @@ export default function Home() {
                   </div>
                 </div>
 
-                {/* Barra de progreso */}
                 <div className="p-4 rounded-2xl bg-black/30 border border-white/10 space-y-2">
                   <div className="flex justify-between text-sm">
                     <span>Paquetes entregados a niños: <strong>{estado.avanceActual}</strong> de <strong>{estado.metaObjetivo}</strong></span>
@@ -540,7 +572,6 @@ export default function Home() {
                   </div>
                 </div>
 
-                {/* Pasos de entrega y cobro */}
                 {!estado.liberado ? (
                   <div className="grid md:grid-cols-2 gap-6">
                     <div className="p-5 rounded-2xl bg-black/25 border border-white/10 space-y-3">
@@ -607,31 +638,29 @@ export default function Home() {
           </div>
         )}
 
-        {/* ========================================================= */}
-        {/* PESTAÑA 3: HISTORIAL Y EXCEL FORMATEADO                   */}
-        {/* ========================================================= */}
+        {/* PESTAÑA 3: HISTORIAL Y EXCEL FORMATEADO */}
         {pestana === "historial" && (
           <div className="space-y-6">
             {diploma && (
-              <section className="p-6 rounded-3xl bg-gradient-to-br from-emerald-950 via-indigo-950 to-purple-950 border-2 border-emerald-400/60 space-y-4 shadow-2xl">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/15 pb-3">
+              <section id="diploma-imprimible" className="p-8 rounded-3xl bg-gradient-to-br from-emerald-950 via-indigo-950 to-purple-950 border-2 border-emerald-400/60 space-y-5 shadow-2xl">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/15 pb-4">
                   <div className="flex items-center gap-3">
-                    <FileBadge2 className="w-7 h-7 text-emerald-300" />
+                    <FileBadge2 className="w-8 h-8 text-emerald-300" />
                     <div>
-                      <h3 className="font-black text-base">DIPLOMA OFICIAL DE META CUMPLIDA ({diploma.id})</h3>
-                      <p className="text-xs text-emerald-300">Fecha: {diploma.fecha} · {diploma.fundacionNombre}</p>
+                      <h3 className="font-black text-lg">CERTIFICADO OFICIAL DE IMPACTO SOCIAL CUMPLIDO ({diploma.id})</h3>
+                      <p className="text-xs text-emerald-300">Fecha de emisión: {diploma.fecha} · {diploma.fundacionNombre}</p>
                     </div>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex gap-2 no-print">
                     <button onClick={() => window.print()} className="px-3.5 py-2 rounded-xl bg-white/15 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"><Printer className="w-4 h-4" /> Imprimir / PDF</button>
                     <button onClick={() => setDiploma(null)} className="px-3 py-2 rounded-xl bg-black/40 text-xs cursor-pointer">Cerrar</button>
                   </div>
                 </div>
                 <div className="grid sm:grid-cols-4 gap-3 text-xs">
-                  <div className="p-3 rounded-xl bg-black/35"><span className="text-indigo-200/70">Programa:</span><p className="font-bold text-sm mt-0.5">{diploma.programa}</p></div>
-                  <div className="p-3 rounded-xl bg-black/35"><span className="text-indigo-200/70">Donante:</span><p className="font-bold text-cyan-200 text-sm mt-0.5">{diploma.donante}</p></div>
-                  <div className="p-3 rounded-xl bg-black/35"><span className="text-indigo-200/70">Impacto:</span><p className="font-bold text-amber-300 text-sm mt-0.5">{diploma.kits} niños beneficiados</p></div>
-                  <div className="p-3 rounded-xl bg-black/35"><span className="text-indigo-200/70">Desembolso:</span><p className="font-bold text-emerald-300 text-sm mt-0.5">{formatCop(diploma.montoCop)} (≈ ${diploma.montoUsd} USD)</p></div>
+                  <div className="p-4 rounded-xl bg-black/35"><span className="text-indigo-200/70">Programa:</span><p className="font-bold text-sm mt-1">{diploma.programa}</p></div>
+                  <div className="p-4 rounded-xl bg-black/35"><span className="text-indigo-200/70">Donante:</span><p className="font-bold text-cyan-200 text-sm mt-1">{diploma.donante}</p></div>
+                  <div className="p-4 rounded-xl bg-black/35"><span className="text-indigo-200/70">Impacto:</span><p className="font-bold text-amber-300 text-sm mt-1">{diploma.kits} niños beneficiados</p></div>
+                  <div className="p-4 rounded-xl bg-black/35"><span className="text-indigo-200/70">Desembolso:</span><p className="font-bold text-emerald-300 text-sm mt-1">{formatCop(diploma.montoCop)} (≈ ${diploma.montoUsd} USD)</p></div>
                 </div>
               </section>
             )}
