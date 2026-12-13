@@ -229,7 +229,7 @@ export default function Home() {
             <p className="text-zinc-400 text-sm mt-1">
               Contrato en Testnet:{" "}
               <a
-                href={https://stellar.expert/explorer/testnet/contract/}
+                href={`https://stellar.expert/explorer/testnet/contract/${CONTRACT_ID}`}
                 target="_blank"
                 rel="noreferrer"
                 className="text-emerald-400 hover:underline font-mono text-xs inline-flex items-center gap-1"
@@ -246,7 +246,7 @@ export default function Home() {
           >
             <Wallet className="w-4 h-4" />
             {wallet
-              ? ${wallet.slice(0, 6)}...
+              ? `${wallet.slice(0, 6)}...${wallet.slice(-6)}`
               : "Conectar Freighter (Testnet)"}
           </button>
         </header>
@@ -260,7 +260,7 @@ export default function Home() {
           <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-sm flex items-center justify-between">
             <span>Transaccion confirmada en Stellar Testnet.</span>
             <a
-              href={https://stellar.expert/explorer/testnet/tx/}
+              href={`https://stellar.expert/explorer/testnet/tx/${txHash}`}
               target="_blank"
               rel="noreferrer"
               className="underline font-semibold inline-flex items-center gap-1"
@@ -303,7 +303,11 @@ export default function Home() {
                     </p>
                   </div>
                   <div
-                    className={px-4 py-2 rounded-xl border flex items-center gap-2 font-semibold text-sm }
+                    className={`px-4 py-2 rounded-xl border flex items-center gap-2 font-semibold text-sm ${
+                      estado.liberado
+                        ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
+                        : "bg-amber-500/10 border-amber-500/30 text-amber-300"
+                    }`}
                   >
                     {estado.liberado ? (
                       <>
@@ -331,7 +335,7 @@ export default function Home() {
                 <div className="w-full h-4 bg-zinc-950 rounded-full overflow-hidden border border-zinc-800">
                   <div
                     className="h-full bg-gradient-to-r from-rose-500 to-emerald-400 transition-all duration-500"
-                    style={{ width: ${porcentaje}% }}
+                    style={{ width: `${porcentaje}%` }}
                   />
                 </div>
               </div>
