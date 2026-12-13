@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useState, useEffect, useCallback } from "react";
 import * as StellarSdk from "@stellar/stellar-sdk";
@@ -1038,5 +1038,4 @@ export default function Home() {
     </main>
   );
 }
-
 
