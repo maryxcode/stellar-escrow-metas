@@ -78,7 +78,7 @@ export default function Home() {
   const [ninos, setNinos] = useState("20");
   const [plazoMinutos, setPlazoMinutos] = useState("43200"); // 30 días por defecto o 1 min para demo
   const [fechaLimiteLocal, setFechaLimiteLocal] = useState<number | null>(null);
-  const [ahoraMs, setAhoraMs] = useState<number>(Date.now());
+  const [ahoraMs, setAhoraMs] = useState<number>(0);
   const [donanteNombre, setDonanteNombre] = useState("");
   const [donanteApellido, setDonanteApellido] = useState("");
   const [titulo, setTitulo] = useState("Entrega Mensual Hogares Infantiles Bogotá");
