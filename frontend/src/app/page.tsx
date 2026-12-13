@@ -1,1032 +1,599 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
-import {
-  isConnected,
-  requestAccess,
-  signTransaction,
-} from "@stellar/freighter-api";
+import { isConnected, requestAccess, signTransaction } from "@stellar/freighter-api";
 import * as StellarSdk from "@stellar/stellar-sdk";
 import {
-  ShieldCheck,
-  HeartHandshake,
-  CheckCircle2,
-  Lock,
-  Unlock,
-  RefreshCw,
-  ExternalLink,
-  Wallet,
-  Sparkles,
-  ArrowRight,
-  Clock,
-  Coins,
-  Layers,
-  Award,
-  FileBadge2,
-  Printer,
-  ChevronDown,
-  ChevronUp,
-  HelpCircle,
+  HeartHandshake, CheckCircle2, Lock, Unlock, RefreshCw, ExternalLink,
+  Wallet, Sparkles, ArrowRight, Coins, Award, FileBadge2, Printer,
+  PackageCheck, PlusCircle, Download, Table, Users, CheckSquare, Calendar,
 } from "lucide-react";
+import {
+  CONTRACT_ID, XLM_SAC, RPC_URL, KITS, RegistroExcel,
+  copToXlm, xlmToCop, copToUsd, formatCop,
+} from "./datos";
 
-const CONTRACT_ID =
-  process.env.NEXT_PUBLIC_CONTRACT_ID ||
-  "CBL57URQQIA3WSCL2SPZN77XUSXMOP56I6DYYRGF7Z2N3QNOXDCWPMSS";
-const XLM_SAC =
-  process.env.NEXT_PUBLIC_XLM_SAC ||
-  "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
-const RPC_URL =
-  process.env.NEXT_PUBLIC_RPC_URL || "https://soroban-testnet.stellar.org";
 const NETWORK_PASSPHRASE = StellarSdk.Networks.TESTNET;
-
-// Tasas referenciales para conversion en vivo
-const COP_PER_XLM = 500;
-const COP_PER_USD = 4350;
-
-const copToXlm = (cop: number) => cop / COP_PER_XLM;
-const xlmToCop = (xlm: number) => Math.round(xlm * COP_PER_XLM);
-const copToUsd = (cop: number) => cop / COP_PER_USD;
-const formatCop = (cop: number) =>
-  `$${Math.round(cop).toLocaleString("es-CO")} COP`;
-
-const PLANTILLAS = [
-  {
-    nombre: "Kits Escolares",
-    titulo: "Kits Escolares y Nutricion Bogota",
-    cop: "50000",
-    meta: "100",
-    unidad: "kits entregados",
-  },
-  {
-    nombre: "Agua Potable",
-    titulo: "Filtros de Agua Potable La Guajira",
-    cop: "120000",
-    meta: "40",
-    unidad: "filtros instalados",
-  },
-  {
-    nombre: "Reforestacion",
-    titulo: "Siembra de Frailejones Paramo de Sumapaz",
-    cop: "80000",
-    meta: "200",
-    unidad: "arboles sembrados",
-  },
-];
 
 interface CampanaEstado {
   titulo: string;
-  donante: string;
-  fundacion: string;
-  verificador: string;
   montoRetenidoXlm: number;
   metaObjetivo: number;
   avanceActual: number;
   liberado: boolean;
 }
 
-interface TxLog {
-  accion: string;
-  hash: string;
-  hora: string;
-}
-
 export default function Home() {
-  const [wallet, setWallet] = useState<string>("");
+  const [wallet, setWallet] = useState("");
   const [balanceXlm, setBalanceXlm] = useState<number | null>(null);
-  const [demoKeypair, setDemoKeypair] = useState<StellarSdk.Keypair | null>(null);
+  const [demoKp, setDemoKp] = useState<StellarSdk.Keypair | null>(null);
   const [estado, setEstado] = useState<CampanaEstado | null>(null);
-  const [loading, setLoading] = useState<boolean>(false);
-  const [loadingLabel, setLoadingLabel] = useState<string>("");
-  const [errorMsg, setErrorMsg] = useState<string>("");
-  const [historial, setHistorial] = useState<TxLog[]>([]);
-  const [mostrarCertificado, setMostrarCertificado] = useState<boolean>(false);
-  const [verOpcionesAvanzadas, setVerOpcionesAvanzadas] = useState<boolean>(false);
+  const [loading, setLoading] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+  const [ocultarActual, setOcultarActual] = useState(false);
 
-  const [nombreDonante, setNombreDonante] = useState("Fundacion Amigos del Futuro");
-  const [titulo, setTitulo] = useState("Kits Escolares y Nutricion Bogota");
-  const [fundacion, setFundacion] = useState("");
-  const [verificador, setVerificador] = useState("");
-  const [montoCop, setMontoCop] = useState("50000");
-  const [metaObjetivo, setMetaObjetivo] = useState("100");
-  const [incremento, setIncremento] = useState("50");
+  const [kitSel, setKitSel] = useState(KITS[0]);
+  const [ninos, setNinos] = useState("20");
+  const [donante, setDonante] = useState("Aliado Solidario Colombia");
+  const [titulo, setTitulo] = useState("Entrega Mensual Hogares Infantiles");
+  const [incremento, setIncremento] = useState("10");
+  const [diploma, setDiploma] = useState<RegistroExcel | null>(null);
+
+  const [historial, setHistorial] = useState<RegistroExcel[]>([
+    {
+      id: "META-001",
+      fecha: "10/12/2026",
+      categoria: "Kit de Aseo Personal",
+      programa: "Jornada Higiene Patio Bonito",
+      donante: "Fundacion Corazon Abierto",
+      kits: 45,
+      montoCop: 675000,
+      montoXlm: 1350,
+      montoUsd: 155.17,
+      estado: "100% Cumplida y Entregada",
+      txHash: "sample-001",
+    },
+  ]);
 
   const server = new StellarSdk.rpc.Server(RPC_URL);
+  const ninosNum = Math.max(1, parseInt(ninos, 10) || 1);
+  const totalCop = ninosNum * kitSel.costoCop;
+  const totalXlm = copToXlm(totalCop);
+  const totalUsd = copToUsd(totalCop);
 
-  const actualizarSaldo = useCallback(async (addr: string) => {
+  const cargarSaldo = useCallback(async (addr: string) => {
     try {
-      const horizon = new StellarSdk.Horizon.Server(
-        "https://horizon-testnet.stellar.org"
-      );
-      const acc = await horizon.loadAccount(addr);
-      const native = acc.balances.find((b) => b.asset_type === "native");
-      if (native) {
-        setBalanceXlm(Number(native.balance));
-      }
-    } catch {
-      setBalanceXlm(null);
-    }
+      const h = new StellarSdk.Horizon.Server("https://horizon-testnet.stellar.org");
+      const acc = await h.loadAccount(addr);
+      const nat = acc.balances.find((b) => b.asset_type === "native");
+      if (nat) setBalanceXlm(Number(nat.balance));
+    } catch { /* ignore */ }
   }, []);
 
-  const conectarFreighter = async () => {
-    setErrorMsg("");
-    try {
-      const conn = await isConnected();
-      if (!conn.isConnected) {
-        setErrorMsg(
-          "No detectamos Freighter en este navegador. Usa el boton amarillo 'Activar Cuenta Rapida' para probar al instante."
-        );
-        return;
-      }
-      const access = await requestAccess();
-      if (access.error) {
-        setErrorMsg(access.error);
-        return;
-      }
-      setDemoKeypair(null);
-      setWallet(access.address);
-      if (!verificador) setVerificador(access.address);
-      if (!fundacion) setFundacion(access.address);
-      actualizarSaldo(access.address);
-    } catch (e: unknown) {
-      setErrorMsg(e instanceof Error ? e.message : "Error conectando billetera");
-    }
-  };
-
-  const crearWalletDemoTestnet = async () => {
+  const activarCuentaRapida = async () => {
     setLoading(true);
-    setLoadingLabel(
-      "Activando cuenta de prueba con $5.000.000 COP de saldo..."
-    );
-    setErrorMsg("");
+    setMsg("Activando cuenta con $5.000.000 COP de saldo...");
+    setError("");
     try {
       const kp = StellarSdk.Keypair.random();
       const pub = kp.publicKey();
-      const res = await fetch(
-        `https://friendbot.stellar.org/?addr=${encodeURIComponent(pub)}`
-      );
-      if (!res.ok) throw new Error("No se pudo activar la cuenta. Intenta de nuevo.");
-      setDemoKeypair(kp);
+      const res = await fetch(`https://friendbot.stellar.org/?addr=${encodeURIComponent(pub)}`);
+      if (!res.ok) throw new Error("Error conectando con Friendbot.");
+      setDemoKp(kp);
       setWallet(pub);
-      setVerificador(pub);
-      setFundacion(pub);
-      await actualizarSaldo(pub);
+      await cargarSaldo(pub);
     } catch (e: unknown) {
-      setErrorMsg(
-        e instanceof Error ? e.message : "Error activando cuenta"
-      );
+      setError(e instanceof Error ? e.message : "Error activando cuenta");
     } finally {
       setLoading(false);
-      setLoadingLabel("");
+      setMsg("");
     }
   };
 
-  const leerEstadoContrato = useCallback(async () => {
+  const conectarFreighter = async () => {
+    setError("");
     try {
-      const sourceAddr =
-        wallet || "GD23PST56Y3QAXKSKWH4AI7I2HAIDT5TV6KHDBA7T2SPHFAYC6BM5XOY";
-      const account = await server.getAccount(sourceAddr);
-      const contract = new StellarSdk.Contract(CONTRACT_ID);
+      const conn = await isConnected();
+      if (!conn.isConnected) {
+        setError("Usa '1. Activar Cuenta Rapida' para probar sin extension.");
+        return;
+      }
+      const acc = await requestAccess();
+      if (acc.error) return setError(acc.error);
+      setDemoKp(null);
+      setWallet(acc.address);
+      cargarSaldo(acc.address);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Error con Freighter");
+    }
+  };
 
+  const leerContrato = useCallback(async () => {
+    try {
+      const addr = wallet || "GD23PST56Y3QAXKSKWH4AI7I2HAIDT5TV6KHDBA7T2SPHFAYC6BM5XOY";
+      const account = await server.getAccount(addr);
+      const contract = new StellarSdk.Contract(CONTRACT_ID);
       const tx = new StellarSdk.TransactionBuilder(account, {
         fee: StellarSdk.BASE_FEE,
         networkPassphrase: NETWORK_PASSPHRASE,
-      })
-        .addOperation(contract.call("obtener_estado"))
-        .setTimeout(30)
-        .build();
+      }).addOperation(contract.call("obtener_estado")).setTimeout(30).build();
 
       const sim = await server.simulateTransaction(tx);
       if (StellarSdk.rpc.Api.isSimulationSuccess(sim) && sim.result) {
         const raw = StellarSdk.scValToNative(sim.result.retval);
         setEstado({
           titulo: raw.titulo,
-          donante: raw.donante,
-          fundacion: raw.fundacion,
-          verificador: raw.verificador,
           montoRetenidoXlm: Number(raw.monto_retenido) / 10_000_000,
           metaObjetivo: Number(raw.meta_objetivo),
           avanceActual: Number(raw.avance_actual),
           liberado: Boolean(raw.liberado),
         });
       }
-    } catch {
-      // Sin campana activa aun
-    }
+    } catch { /* sin meta activa */ }
   }, [wallet]);
 
-  useEffect(() => {
-    leerEstadoContrato();
-  }, [leerEstadoContrato]);
+  useEffect(() => { leerContrato(); }, [leerContrato]);
 
-  const ejecutarContrato = async (
-    operation: StellarSdk.xdr.Operation,
-    etiqueta: string
-  ) => {
+  const enviarTx = async (op: StellarSdk.xdr.Operation, texto: string): Promise<string | null> => {
     if (!wallet) {
-      setErrorMsg(
-        "Primero haz clic en el boton amarillo 'Activar Cuenta Rapida' arriba a la derecha."
-      );
-      return;
+      setError("Haz clic primero en '1. Activar Cuenta Rapida' arriba.");
+      return null;
     }
     setLoading(true);
-    setLoadingLabel(etiqueta);
-    setErrorMsg("");
-
+    setMsg(texto);
+    setError("");
     try {
       const account = await server.getAccount(wallet);
       const rawTx = new StellarSdk.TransactionBuilder(account, {
         fee: StellarSdk.BASE_FEE,
         networkPassphrase: NETWORK_PASSPHRASE,
-      })
-        .addOperation(operation)
-        .setTimeout(60)
-        .build();
+      }).addOperation(op).setTimeout(60).build();
 
-      const preparedTx = await server.prepareTransaction(rawTx);
-      let txToSend: StellarSdk.Transaction;
-
-      if (demoKeypair) {
-        preparedTx.sign(demoKeypair);
-        txToSend = preparedTx;
+      const prep = await server.prepareTransaction(rawTx);
+      let signedTx: StellarSdk.Transaction;
+      if (demoKp) {
+        prep.sign(demoKp);
+        signedTx = prep;
       } else {
-        const signed = await signTransaction(preparedTx.toXDR(), {
-          networkPassphrase: NETWORK_PASSPHRASE,
-        });
-        if (signed.error) throw new Error(signed.error);
-        txToSend = StellarSdk.TransactionBuilder.fromXDR(
-          signed.signedTxXdr,
-          NETWORK_PASSPHRASE
-        ) as StellarSdk.Transaction;
+        const s = await signTransaction(prep.toXDR(), { networkPassphrase: NETWORK_PASSPHRASE });
+        if (s.error) throw new Error(s.error);
+        signedTx = StellarSdk.TransactionBuilder.fromXDR(s.signedTxXdr, NETWORK_PASSPHRASE) as StellarSdk.Transaction;
       }
 
-      const sendResponse = await server.sendTransaction(txToSend);
-      if (sendResponse.status === "ERROR") {
-        throw new Error("La operacion fue rechazada por la red.");
-      }
-
-      let statusResponse = await server.getTransaction(sendResponse.hash);
-      while (statusResponse.status === "NOT_FOUND") {
+      const sent = await server.sendTransaction(signedTx);
+      if (sent.status === "ERROR") throw new Error("Transaccion rechazada.");
+      let st = await server.getTransaction(sent.hash);
+      while (st.status === "NOT_FOUND") {
         await new Promise((r) => setTimeout(r, 1500));
-        statusResponse = await server.getTransaction(sendResponse.hash);
+        st = await server.getTransaction(sent.hash);
       }
+      if (st.status !== "SUCCESS") throw new Error("Fallo en contrato.");
 
-      if (statusResponse.status !== "SUCCESS") {
-        throw new Error("No se pudo completar la operacion en el contrato.");
-      }
-
-      const hora = new Date().toLocaleTimeString("es-CO", {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-      });
-      setHistorial((prev) => [
-        { accion: etiqueta, hash: sendResponse.hash, hora },
-        ...prev,
-      ]);
-      await leerEstadoContrato();
-      await actualizarSaldo(wallet);
+      await leerContrato();
+      await cargarSaldo(wallet);
+      return sent.hash;
     } catch (e: unknown) {
-      setErrorMsg(
-        e instanceof Error ? e.message : "Error ejecutando operacion"
-      );
+      setError(e instanceof Error ? e.message : "Error en operacion");
+      return null;
     } finally {
       setLoading(false);
-      setLoadingLabel("");
+      setMsg("");
     }
   };
 
-  const handleCrearDonacion = async (e: React.FormEvent) => {
+  const crearMeta = async (e: React.FormEvent) => {
     e.preventDefault();
-    setMostrarCertificado(false);
-    const contract = new StellarSdk.Contract(CONTRACT_ID);
-    const copNumerico = parseFloat(montoCop) || 0;
-    const xlmEquivalente = copToXlm(copNumerico);
-    const stroops = BigInt(Math.round(xlmEquivalente * 10_000_000));
-    const tituloCompleto = nombreDonante.trim()
-      ? `${titulo.trim()} (${nombreDonante.trim()})`
-      : titulo.trim();
-
-    const op = contract.call(
+    setOcultarActual(false);
+    const c = new StellarSdk.Contract(CONTRACT_ID);
+    const stroops = BigInt(Math.round(totalXlm * 10_000_000));
+    const op = c.call(
       "crear_donacion",
-      StellarSdk.nativeToScVal(tituloCompleto, { type: "string" }),
+      StellarSdk.nativeToScVal(`${kitSel.nombre}: ${titulo}`, { type: "string" }),
       StellarSdk.nativeToScVal(wallet, { type: "address" }),
-      StellarSdk.nativeToScVal((fundacion || wallet).trim(), { type: "address" }),
-      StellarSdk.nativeToScVal((verificador || wallet).trim(), { type: "address" }),
+      StellarSdk.nativeToScVal(wallet, { type: "address" }),
+      StellarSdk.nativeToScVal(wallet, { type: "address" }),
       StellarSdk.nativeToScVal(XLM_SAC, { type: "address" }),
       StellarSdk.nativeToScVal(stroops, { type: "i128" }),
-      StellarSdk.nativeToScVal(parseInt(metaObjetivo, 10), { type: "u32" })
+      StellarSdk.nativeToScVal(ninosNum, { type: "u32" })
     );
-    await ejecutarContrato(
-      op,
-      `Aporte guardado en garantia: ${formatCop(copNumerico)} (${xlmEquivalente.toFixed(1)} XLM)`
-    );
+    await enviarTx(op, `Creando meta para ${ninosNum} ninos (${formatCop(totalCop)})...`);
   };
 
-  const handleRegistrarAvance = async (cantidad?: number) => {
-    const valor = cantidad ?? parseInt(incremento, 10);
-    const contract = new StellarSdk.Contract(CONTRACT_ID);
-    const op = contract.call(
-      "registrar_avance",
-      StellarSdk.nativeToScVal(valor, { type: "u32" })
-    );
-    await ejecutarContrato(op, `Entrega verificada: +${valor} unidades`);
+  const registrarAvance = async (cant?: number) => {
+    const val = cant ?? parseInt(incremento, 10);
+    const c = new StellarSdk.Contract(CONTRACT_ID);
+    const op = c.call("registrar_avance", StellarSdk.nativeToScVal(val, { type: "u32" }));
+    await enviarTx(op, `Confirmando ${val} kits completos entregados...`);
   };
 
-  const handleLiberarFondos = async () => {
-    const contract = new StellarSdk.Contract(CONTRACT_ID);
-    const op = contract.call("liberar_fondos");
-    await ejecutarContrato(op, "Dinero entregado a la fundacion");
-    setMostrarCertificado(true);
+  const cobrarMeta = async () => {
+    const c = new StellarSdk.Contract(CONTRACT_ID);
+    const hash = await enviarTx(c.call("liberar_fondos"), "Transfiriendo fondos a la fundacion...");
+    if (hash && estado) {
+      const copFinal = xlmToCop(estado.montoRetenidoXlm);
+      const nuevo: RegistroExcel = {
+        id: `META-00${historial.length + 1}`,
+        fecha: new Date().toLocaleDateString("es-CO"),
+        categoria: kitSel.nombre,
+        programa: estado.titulo,
+        donante,
+        kits: estado.metaObjetivo,
+        montoCop: copFinal,
+        montoXlm: Number(estado.montoRetenidoXlm.toFixed(2)),
+        montoUsd: Number(copToUsd(copFinal).toFixed(2)),
+        estado: "100% Cumplida y Entregada",
+        txHash: hash,
+      };
+      setHistorial((prev) => [nuevo, ...prev]);
+      setDiploma(nuevo);
+    }
   };
 
-  const porcentaje =
-    estado && estado.metaObjetivo > 0
-      ? Math.min(
-          100,
-          Math.round((estado.avanceActual / estado.metaObjetivo) * 100)
-        )
-      : 0;
+  const exportarExcel = () => {
+    const headers = ["ID", "Fecha", "Categoria", "Programa", "Donante", "Kits", "COP", "XLM", "USD", "Estado"];
+    const rows = historial.map((r) => [
+      r.id, r.fecha, `"${r.categoria}"`, `"${r.programa}"`, `"${r.donante}"`,
+      r.kits, r.montoCop, r.montoXlm, r.montoUsd, `"${r.estado}"`,
+    ]);
+    const csv = "\uFEFF" + [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+    a.download = "control_kits_fundacion.csv";
+    a.click();
+  };
 
-  const pasoActual = !estado ? 1 : !estado.liberado ? 2 : 3;
-  const copActualInput = parseFloat(montoCop) || 0;
-  const xlmActualInput = copToXlm(copActualInput);
-  const usdActualInput = copToUsd(copActualInput);
+  const pct = estado && estado.metaObjetivo > 0
+    ? Math.min(100, Math.round((estado.avanceActual / estado.metaObjetivo) * 100))
+    : 0;
+  const activa = estado !== null && !ocultarActual;
 
   return (
-    <main className="min-h-screen bg-gradient-to-br from-[#0f0c29] via-[#1a1446] to-[#0d2b2a] text-white relative overflow-x-hidden selection:bg-fuchsia-500/30">
-      {/* Esferas luminosas de color */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -top-32 left-1/4 w-[34rem] h-[34rem] bg-fuchsia-600/20 rounded-full blur-[120px]" />
-        <div className="absolute top-1/3 -right-24 w-[30rem] h-[30rem] bg-cyan-500/20 rounded-full blur-[120px]" />
-        <div className="absolute -bottom-32 left-10 w-[32rem] h-[32rem] bg-emerald-500/20 rounded-full blur-[120px]" />
-      </div>
-
-      {/* Navbar */}
-      <nav className="relative border-b border-white/10 bg-white/[0.04] backdrop-blur-xl">
-        <div className="max-w-6xl mx-auto px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+    <main className="min-h-screen bg-gradient-to-br from-[#0f0c29] via-[#1a1446] to-[#0d2b2a] text-white">
+      {/* Header ancho completo */}
+      <nav className="border-b border-white/10 bg-white/[0.04] backdrop-blur-xl">
+        <div className="max-w-[1440px] mx-auto px-6 lg:px-10 py-4 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-fuchsia-500 via-violet-500 to-cyan-400 flex items-center justify-center shadow-lg shadow-fuchsia-500/30">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-fuchsia-500 to-cyan-400 flex items-center justify-center shadow-lg">
               <HeartHandshake className="w-6 h-6 text-white" />
             </div>
             <div>
-              <span className="font-black text-xl tracking-tight bg-gradient-to-r from-white via-fuchsia-200 to-cyan-200 bg-clip-text text-transparent">
-                RAIZ · Donaciones Seguras
-              </span>
+              <h1 className="font-black text-xl bg-gradient-to-r from-white via-fuchsia-200 to-cyan-200 bg-clip-text text-transparent">
+                RAIZ · Gestion de Metas y Kits para Fundaciones
+              </h1>
               <p className="text-xs text-indigo-200/80">
-                El dinero llega a la fundacion cuando se cumple la meta
+                Compras completas por nino, fondos asegurados y control tipo Excel
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
             {wallet && balanceXlm !== null && (
-              <div className="px-4 py-2 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-md">
-                <p className="text-[10px] uppercase tracking-wider text-cyan-200/80">
-                  Tu Saldo Disponible
-                </p>
+              <div className="px-4 py-2 rounded-2xl bg-white/10 border border-white/15">
+                <p className="text-[10px] uppercase text-cyan-200">Saldo Fundacion</p>
                 <p className="text-sm font-extrabold text-emerald-300">
                   {formatCop(xlmToCop(balanceXlm))}{" "}
-                  <span className="text-[11px] font-normal text-indigo-200/80">
-                    ({balanceXlm.toLocaleString("es-CO", { maximumFractionDigits: 0 })} XLM)
+                  <span className="text-xs font-normal text-indigo-200">
+                    ({balanceXlm.toFixed(0)} XLM · ≈ ${copToUsd(xlmToCop(balanceXlm)).toFixed(0)} USD)
                   </span>
                 </p>
               </div>
             )}
             <button
-              onClick={crearWalletDemoTestnet}
+              onClick={activarCuentaRapida}
               disabled={loading}
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-400 to-pink-500 hover:brightness-110 text-zinc-950 font-extrabold text-xs sm:text-sm shadow-lg shadow-orange-500/25 transition cursor-pointer"
+              className="px-5 py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-pink-500 text-zinc-950 font-extrabold text-sm inline-flex items-center gap-2 shadow-lg cursor-pointer"
             >
               <Sparkles className="w-4 h-4" />
-              {demoKeypair ? "Cuenta Lista ✓" : "1. Activar Cuenta Rapida"}
+              {demoKp ? "Cuenta Activa ✓" : "1. Activar Cuenta Rapida"}
             </button>
             <button
               onClick={conectarFreighter}
-              className="inline-flex items-center gap-2 px-4 py-3 rounded-2xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-xs sm:text-sm backdrop-blur-md transition cursor-pointer"
+              className="px-4 py-3 rounded-2xl bg-white/10 hover:bg-white/20 border border-white/20 font-bold text-sm inline-flex items-center gap-2 cursor-pointer"
             >
-              <Wallet className="w-4 h-4 text-cyan-300" />
-              {wallet && !demoKeypair ? "Billetera Conectada" : "Usar Freighter"}
+              <Wallet className="w-4 h-4 text-cyan-300" /> Freighter
             </button>
           </div>
         </div>
       </nav>
 
-      <div className="relative max-w-6xl mx-auto px-6 py-8 md:py-10 space-y-8">
-        {/* Guia Rapida en 3 Pasos */}
-        <section className="p-6 md:p-8 rounded-3xl bg-gradient-to-r from-violet-600/25 via-fuchsia-600/20 to-cyan-600/25 border border-white/15 backdrop-blur-2xl shadow-2xl space-y-6">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="space-y-2 max-w-2xl">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-cyan-200 text-xs font-semibold">
-                <ShieldCheck className="w-4 h-4 text-emerald-300" />
-                PROTECCION AUTOMATICA PARA DONANTES Y FUNDACIONES
+      <div className="max-w-[1440px] mx-auto px-6 lg:px-10 py-8 space-y-8">
+        {msg && <div className="p-4 rounded-2xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-100 text-sm font-semibold">{msg}</div>}
+        {error && <div className="p-4 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-rose-100 text-sm">{error}</div>}
+
+        {/* Meta Activa */}
+        {activa && estado && (
+          <section className="p-6 md:p-8 rounded-3xl bg-white/[0.09] backdrop-blur-2xl border border-white/20 space-y-5 shadow-2xl">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <span className="text-xs font-bold uppercase text-amber-300 flex items-center gap-1">
+                  <Award className="w-4 h-4" /> Meta en Curso
+                </span>
+                <h2 className="text-2xl md:text-3xl font-black mt-1">{estado.titulo}</h2>
               </div>
-              <h1 className="text-2xl md:text-4xl font-black tracking-tight leading-tight">
-                Dona en{" "}
-                <span className="bg-gradient-to-r from-amber-300 via-pink-300 to-cyan-300 bg-clip-text text-transparent">
-                  Pesos Colombianos (COP)
-                </span>{" "}
-                con entrega garantizada.
-              </h1>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="px-5 py-3 rounded-2xl bg-black/40 border border-white/15">
+                  <p className="text-xs text-indigo-200 flex items-center gap-1"><Coins className="w-3.5 h-3.5 text-amber-300" /> Presupuesto Asegurado</p>
+                  <p className="text-2xl font-black text-emerald-300">{formatCop(xlmToCop(estado.montoRetenidoXlm))}</p>
+                  <p className="text-xs text-indigo-200/75">{estado.montoRetenidoXlm.toFixed(1)} XLM · ≈ ${copToUsd(xlmToCop(estado.montoRetenidoXlm)).toFixed(2)} USD</p>
+                </div>
+
+                <div className={`px-4 py-3 rounded-2xl border font-extrabold text-xs flex items-center gap-2 ${estado.liberado ? "bg-emerald-400/25 border-emerald-300/50 text-emerald-200" : "bg-amber-400/20 border-amber-300/40 text-amber-200"}`}>
+                  {estado.liberado ? <><Unlock className="w-4 h-4" /> 100% CUMPLIDA Y COBRADA</> : <><Lock className="w-4 h-4" /> PROTEGIDO EN GARANTIA</>}
+                </div>
+
+                <button onClick={leerContrato} className="p-3 rounded-2xl bg-white/10 hover:bg-white/20 cursor-pointer"><RefreshCw className="w-4 h-4" /></button>
+              </div>
             </div>
 
-            <a
-              href={`https://stellar.expert/explorer/testnet/contract/${CONTRACT_ID}`}
-              target="_blank"
-              rel="noreferrer"
-              className="px-4 py-2.5 rounded-2xl bg-black/35 hover:bg-black/50 border border-white/15 text-xs font-semibold text-cyan-200 inline-flex items-center gap-2 self-start transition"
-            >
-              Ver respaldo publico en Stellar <ExternalLink className="w-3.5 h-3.5" />
-            </a>
-          </div>
+            <div className="p-4 rounded-2xl bg-black/30 border border-white/10 space-y-2">
+              <div className="flex justify-between text-sm">
+                <span>Kits completos entregados: <strong>{estado.avanceActual}</strong> de <strong>{estado.metaObjetivo}</strong></span>
+                <span className="font-extrabold text-emerald-300">{pct}%</span>
+              </div>
+              <div className="w-full h-4 bg-black/50 rounded-full overflow-hidden p-0.5">
+                <div className="h-full rounded-full bg-gradient-to-r from-pink-500 via-amber-400 to-emerald-400 transition-all duration-500" style={{ width: `${pct}%` }} />
+              </div>
+            </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {[
-              {
-                num: 1,
-                titulo: "Paso 1: El donante aporta",
-                desc: "El dinero queda guardado en una caja fuerte digital segura.",
-                color: "from-pink-500 to-rose-500",
-              },
-              {
-                num: 2,
-                titulo: "Paso 2: La fundacion entrega",
-                desc: "Se confirman las entregas realizadas hasta llegar al 100%.",
-                color: "from-violet-500 to-cyan-500",
-              },
-              {
-                num: 3,
-                titulo: "Paso 3: Se libera el dinero",
-                desc: "La fundacion recibe el 100% de los fondos automaticamente.",
-                color: "from-emerald-400 to-teal-500",
-              },
-            ].map((step) => {
-              const activo = pasoActual >= step.num;
-              return (
-                <div
-                  key={step.num}
-                  className={`p-4 rounded-2xl border transition ${
-                    activo
-                      ? "bg-white/15 border-white/30 shadow-lg"
-                      : "bg-black/20 border-white/10 opacity-65"
-                  }`}
-                >
-                  <div className="flex items-center gap-3 mb-1">
-                    <span
-                      className={`w-7 h-7 rounded-xl bg-gradient-to-br ${step.color} text-white text-xs font-black flex items-center justify-center shadow`}
-                    >
-                      {step.num}
-                    </span>
-                    <span className="font-bold text-sm text-white">
-                      {step.titulo}
-                    </span>
+            {estado.liberado && (
+              <div className="p-5 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <CheckCircle2 className="w-7 h-7 text-emerald-300" />
+                  <div>
+                    <h4 className="font-black text-sm">¡Meta cumplida al 100% y dinero recibido!</h4>
+                    <p className="text-xs text-emerald-100/80">Ya quedo archivada en tu historial de abajo con su diploma y fecha.</p>
                   </div>
-                  <p className="text-xs text-indigo-100/80 pl-10">{step.desc}</p>
                 </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* Mensajes de estado */}
-        {loadingLabel && (
-          <div className="p-4 rounded-2xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-100 text-sm flex items-center gap-3 backdrop-blur-xl">
-            <RefreshCw className="w-4 h-4 animate-spin text-cyan-300" />
-            <span className="font-semibold">{loadingLabel}</span>
-          </div>
-        )}
-        {errorMsg && (
-          <div className="p-4 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-rose-100 text-sm backdrop-blur-xl">
-            {errorMsg}
-          </div>
-        )}
-
-        {/* Estado Actual del Programa */}
-        <section className="p-6 md:p-8 rounded-3xl bg-white/[0.08] backdrop-blur-2xl border border-white/15 shadow-2xl space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-extrabold flex items-center gap-2.5 text-white">
-              <Layers className="w-5 h-5 text-cyan-300" />
-              Estado Actual de la Donacion
-            </h2>
-            <div className="flex items-center gap-2">
-              {estado?.liberado && (
                 <button
-                  onClick={() => setMostrarCertificado((v) => !v)}
-                  className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-pink-500 text-zinc-950 text-xs font-extrabold inline-flex items-center gap-1.5 shadow cursor-pointer"
+                  onClick={() => { setOcultarActual(true); setDiploma(null); setTitulo(""); }}
+                  className="px-5 py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-pink-500 text-zinc-950 font-black text-xs inline-flex items-center gap-2 cursor-pointer"
                 >
-                  <FileBadge2 className="w-3.5 h-3.5" />
-                  {mostrarCertificado ? "Ocultar Diploma" : "Ver Diploma de Impacto"}
+                  <PlusCircle className="w-4 h-4" /> Finalizar y Crear Nueva Meta
                 </button>
-              )}
-              <button
-                onClick={leerEstadoContrato}
-                className="px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" /> Actualizar
-              </button>
-            </div>
-          </div>
-
-          {estado ? (
-            <div className="space-y-6">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                  <span className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-amber-300">
-                    <Award className="w-3.5 h-3.5" /> Programa Social Activo
-                  </span>
-                  <h3 className="text-2xl md:text-3xl font-black text-white mt-1">
-                    {estado.titulo}
-                  </h3>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="px-5 py-3 rounded-2xl bg-black/40 border border-white/15">
-                    <p className="text-xs text-indigo-200/80 flex items-center gap-1">
-                      <Coins className="w-3.5 h-3.5 text-amber-300" /> Dinero
-                      Asegurado
-                    </p>
-                    <p className="text-2xl font-black text-emerald-300">
-                      {formatCop(xlmToCop(estado.montoRetenidoXlm))}
-                    </p>
-                    <p className="text-[11px] text-indigo-200/75">
-                      {estado.montoRetenidoXlm.toFixed(1)} XLM · ≈ $
-                      {copToUsd(xlmToCop(estado.montoRetenidoXlm)).toFixed(2)} USD
-                    </p>
-                  </div>
-
-                  <div
-                    className={`px-4 py-3 rounded-2xl border flex items-center gap-2 font-extrabold text-xs tracking-wide ${
-                      estado.liberado
-                        ? "bg-emerald-400/20 border-emerald-300/40 text-emerald-200"
-                        : "bg-amber-400/20 border-amber-300/40 text-amber-200"
-                    }`}
-                  >
-                    {estado.liberado ? (
-                      <>
-                        <Unlock className="w-4 h-4" /> ENTREGADO A LA FUNDACION
-                      </>
-                    ) : (
-                      <>
-                        <Lock className="w-4 h-4" /> GUARDADO EN GARANTIA
-                      </>
-                    )}
-                  </div>
-                </div>
               </div>
+            )}
+          </section>
+        )}
 
-              {/* Barra de Progreso */}
-              <div className="p-5 rounded-2xl bg-black/30 border border-white/10 space-y-3">
-                <div className="flex justify-between items-center text-sm">
-                  <span className="text-indigo-100 font-medium">
-                    Entregas confirmadas:{" "}
-                    <strong className="text-white">
-                      {estado.avanceActual}
-                    </strong>{" "}
-                    de{" "}
-                    <strong className="text-white">
-                      {estado.metaObjetivo}
-                    </strong>
-                  </span>
-                  <span className="px-3 py-1 rounded-full bg-gradient-to-r from-fuchsia-500/30 to-emerald-500/30 border border-white/20 text-white font-extrabold text-xs">
-                    {porcentaje}% completado
-                  </span>
-                </div>
-                <div className="w-full h-4 bg-black/50 rounded-full overflow-hidden p-0.5 border border-white/15">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-pink-500 via-amber-400 to-emerald-400 transition-all duration-700"
-                    style={{ width: `${porcentaje}%` }}
-                  />
-                </div>
-              </div>
-
-              {/* Diploma Digital de Impacto */}
-              {estado.liberado && mostrarCertificado && (
-                <div className="p-6 rounded-2xl bg-gradient-to-br from-emerald-950/90 via-indigo-950/90 to-purple-950/90 border-2 border-emerald-400/50 shadow-2xl space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 pb-3">
-                    <div className="flex items-center gap-2">
-                      <FileBadge2 className="w-6 h-6 text-emerald-300" />
-                      <div>
-                        <h4 className="font-black text-base text-white">
-                          COMPROBANTE OFICIAL DE IMPACTO SOCIAL CUMPLIDO
-                        </h4>
-                        <p className="text-xs text-emerald-300">
-                          100% de las metas verificadas y fondos desembolsados
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      onClick={() => window.print()}
-                      className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Printer className="w-3.5 h-3.5" /> Guardar PDF
-                    </button>
-                  </div>
-                  <div className="grid sm:grid-cols-2 gap-3 text-xs">
-                    <div className="p-3 rounded-xl bg-black/30">
-                      <span className="text-indigo-200/70">Programa:</span>
-                      <p className="font-bold text-white text-sm mt-0.5">
-                        {estado.titulo}
-                      </p>
-                    </div>
-                    <div className="p-3 rounded-xl bg-black/30">
-                      <span className="text-indigo-200/70">
-                        Total Entregado:
-                      </span>
-                      <p className="font-bold text-emerald-300 text-sm mt-0.5">
-                        {formatCop(xlmToCop(estado.montoRetenidoXlm))} (≈ $
-                        {copToUsd(xlmToCop(estado.montoRetenidoXlm)).toFixed(2)} USD)
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="p-8 rounded-2xl bg-black/25 border border-dashed border-white/20 text-center space-y-2">
-              <p className="text-white font-semibold">
-                Aun no hay ninguna donacion activa
-              </p>
-              <p className="text-xs text-indigo-200/75">
-                Haz clic en <strong>&quot;1. Activar Cuenta Rapida&quot;</strong> arriba y
-                registra la donacion en el formulario de la izquierda.
-              </p>
-            </div>
-          )}
-        </section>
-
-        {/* Dos Columnas: Donante y Fundacion */}
-        <div className="grid lg:grid-cols-2 gap-6">
-          {/* Columna 1: Para el Donante */}
-          <form
-            onSubmit={handleCrearDonacion}
-            className="p-6 md:p-7 rounded-3xl bg-white/[0.08] backdrop-blur-2xl border border-white/15 space-y-5 shadow-2xl"
-          >
-            <div className="flex items-center justify-between">
+        {/* 2 Columnas Amplias */}
+        <div className="grid xl:grid-cols-12 gap-8">
+          {/* Izquierda: Planificador de Kits */}
+          <form onSubmit={crearMeta} className="xl:col-span-7 p-6 md:p-8 rounded-3xl bg-white/[0.08] backdrop-blur-2xl border border-white/15 space-y-5 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div>
-                <h3 className="text-lg font-extrabold text-white">
-                  Para el Donante: Hacer Aporte
-                </h3>
-                <p className="text-xs text-indigo-200/75">
-                  Completa los datos en pesos colombianos
-                </p>
+                <h3 className="text-xl font-black flex items-center gap-2"><PackageCheck className="w-5 h-5 text-pink-400" /> 1. Armar Meta por Tipo de Kit</h3>
+                <p className="text-xs text-indigo-200/80">Garantiza que cada nino reciba su paquete completo y equivalente</p>
               </div>
-              <span className="text-xs px-3 py-1 rounded-full bg-pink-500/20 text-pink-200 border border-pink-400/30 font-semibold">
-                Paso 1
-              </span>
+              <span className="text-xs px-3 py-1 rounded-full bg-pink-500/20 text-pink-200 font-bold">Paso 1</span>
             </div>
 
-            {/* Ejemplos rapidos */}
-            <div>
-              <span className="block text-xs font-medium text-indigo-200/80 mb-1.5">
-                Elige un ejemplo rapido o escribe el tuyo:
-              </span>
-              <div className="flex flex-wrap gap-2">
-                {PLANTILLAS.map((p) => (
-                  <button
-                    key={p.nombre}
-                    type="button"
-                    onClick={() => {
-                      setTitulo(p.titulo);
-                      setMontoCop(p.cop);
-                      setMetaObjetivo(p.meta);
-                    }}
-                    className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-cyan-200 transition cursor-pointer"
-                  >
-                    {p.nombre}
-                  </button>
-                ))}
-              </div>
+            <div className="grid sm:grid-cols-3 gap-3">
+              {KITS.map((k) => (
+                <button
+                  key={k.id}
+                  type="button"
+                  onClick={() => setKitSel(k)}
+                  className={`p-4 rounded-2xl border text-left transition flex flex-col justify-between space-y-2 cursor-pointer ${kitSel.id === k.id ? "bg-white/15 border-cyan-400 ring-2 ring-cyan-400/40" : "bg-black/25 border-white/10 hover:bg-white/10"}`}
+                >
+                  <div>
+                    <span className={`inline-block px-2.5 py-0.5 rounded-lg bg-gradient-to-r ${k.color} text-[11px] font-extrabold mb-1.5`}>
+                      {formatCop(k.costoCop)} / nino
+                    </span>
+                    <h4 className="font-bold text-sm">{k.nombre}</h4>
+                    <ul className="mt-1.5 space-y-0.5 text-[11px] text-indigo-100/80">
+                      {k.items.map((it, i) => <li key={i}>• {it}</li>)}
+                    </ul>
+                  </div>
+                  <span className="text-[11px] font-bold text-cyan-300">{kitSel.id === k.id ? "✓ Seleccionado" : "Elegir"}</span>
+                </button>
+              ))}
             </div>
 
-            <div className="grid sm:grid-cols-2 gap-3">
+            <div className="grid sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-indigo-100 mb-1.5">
-                  Nombre del Donante / Empresa
-                </label>
-                <input
-                  type="text"
-                  value={nombreDonante}
-                  onChange={(e) => setNombreDonante(e.target.value)}
-                  placeholder="Ej. Maria Camila"
-                  required
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-black/35 border border-white/15 focus:border-pink-400 focus:outline-none text-sm text-white"
-                />
+                <label className="block text-xs font-semibold text-indigo-100 mb-1">Nombre del Donante</label>
+                <input type="text" value={donante} onChange={(e) => setDonante(e.target.value)} required className="w-full px-4 py-2.5 rounded-xl bg-black/35 border border-white/15 text-sm" />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-indigo-100 mb-1.5">
-                  Nombre del Programa Social
-                </label>
-                <input
-                  type="text"
-                  value={titulo}
-                  onChange={(e) => setTitulo(e.target.value)}
-                  required
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-black/35 border border-white/15 focus:border-pink-400 focus:outline-none text-sm text-white"
-                />
+                <label className="block text-xs font-semibold text-indigo-100 mb-1">Nombre del Programa / Como se cumple</label>
+                <input type="text" value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder="Ej. Entrega sabado sede norte" required className="w-full px-4 py-2.5 rounded-xl bg-black/35 border border-white/15 text-sm" />
               </div>
             </div>
 
-            {/* Aporte en COP + Cambio a XLM y USD AL LADO */}
+            {/* COP y cambio a XLM/USD LADO A LADO */}
             <div className="p-4 rounded-2xl bg-black/30 border border-white/15 space-y-3">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-indigo-100">
-                  Aporte en Pesos (COP) y Conversion en Vivo
-                </label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold flex items-center gap-1.5"><Users className="w-4 h-4 text-cyan-300" /> Cantidad de ninos a cubrir:</span>
                 <div className="flex gap-1.5">
-                  {[
-                    { label: "$20.000", val: "20000" },
-                    { label: "$50.000", val: "50000" },
-                    { label: "$100.000", val: "100000" },
-                  ].map((chip) => (
-                    <button
-                      key={chip.val}
-                      type="button"
-                      onClick={() => setMontoCop(chip.val)}
-                      className="px-2 py-0.5 text-[11px] font-bold rounded-lg bg-white/15 hover:bg-white/25 text-white cursor-pointer"
-                    >
-                      {chip.label}
-                    </button>
+                  {["10", "20", "50", "100"].map((c) => (
+                    <button key={c} type="button" onClick={() => setNinos(c)} className="px-2.5 py-1 text-xs font-bold rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer">{c} ninos</button>
                   ))}
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-stretch">
-                {/* Input COP */}
-                <div className="flex flex-col justify-center">
-                  <div className="relative">
-                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-emerald-300">
-                      $
-                    </span>
-                    <input
-                      type="number"
-                      min="1000"
-                      step="1000"
-                      value={montoCop}
-                      onChange={(e) => setMontoCop(e.target.value)}
-                      required
-                      className="w-full pl-8 pr-14 py-3 rounded-xl bg-white/10 border border-white/20 focus:border-pink-400 focus:outline-none text-base font-extrabold text-white"
-                    />
-                    <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-indigo-200">
-                      COP
-                    </span>
-                  </div>
-                </div>
-
-                {/* Caja lateral con cambio a XLM y USD */}
-                <div className="p-3 rounded-xl bg-gradient-to-r from-indigo-950/90 to-cyan-950/90 border border-cyan-400/30 flex flex-col justify-center">
+              <div className="grid md:grid-cols-2 gap-4">
+                <div className="p-3.5 rounded-xl bg-white/10 border border-white/15 flex flex-col justify-between">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] text-cyan-200 font-semibold">
-                      Equivale en Stellar:
-                    </span>
-                    <span className="text-sm font-black text-cyan-300">
-                      {xlmActualInput.toFixed(2)} XLM
-                    </span>
+                    <span className="text-xs text-indigo-200">Ninos (kits):</span>
+                    <input type="number" min="1" value={ninos} onChange={(e) => setNinos(e.target.value)} required className="w-24 px-3 py-1 rounded-lg bg-black/40 border border-white/20 text-right font-extrabold text-sm" />
                   </div>
-                  <div className="flex items-center justify-between mt-1 pt-1 border-t border-white/10">
-                    <span className="text-[11px] text-indigo-200/80">
-                      Cambio a Dolares:
-                    </span>
-                    <span className="text-xs font-bold text-emerald-300">
-                      ≈ ${usdActualInput.toFixed(2)} USD
-                    </span>
+                  <div className="pt-2 mt-2 border-t border-white/10 flex items-center justify-between">
+                    <span className="text-xs font-bold">Aporte en COP:</span>
+                    <span className="text-xl font-black text-emerald-300">{formatCop(totalCop)}</span>
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-gradient-to-r from-indigo-950 to-cyan-950 border border-cyan-400/30 flex flex-col justify-between">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-cyan-200 font-semibold">Cambio a Stellar:</span>
+                    <span className="text-lg font-black text-cyan-300">{totalXlm.toFixed(2)} XLM</span>
+                  </div>
+                  <div className="pt-2 mt-2 border-t border-white/10 flex items-center justify-between">
+                    <span className="text-xs text-indigo-200">Cambio a Dolares:</span>
+                    <span className="text-sm font-extrabold text-emerald-300">≈ ${totalUsd.toFixed(2)} USD</span>
                   </div>
                 </div>
               </div>
 
-              {/* Tasa de referencia abajo con cambio a dolares */}
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-indigo-200/80 pt-1 border-t border-white/10">
-                <span>Tasa base: 1 XLM = $500 COP</span>
-                <span>1 USD ≈ $4.350 COP (≈ 8.70 XLM)</span>
+              <div className="flex justify-between text-[11px] text-indigo-200/80 pt-1 border-t border-white/10">
+                <span>1 {kitSel.nombre} = {formatCop(kitSel.costoCop)}</span>
+                <span>Tasa: 1 XLM = $500 COP · 1 USD ≈ $4.350 COP</span>
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-indigo-100 mb-1.5">
-                Meta a cumplir (ej. 100 kits entregados)
-              </label>
-              <input
-                type="number"
-                min="1"
-                value={metaObjetivo}
-                onChange={(e) => setMetaObjetivo(e.target.value)}
-                required
-                className="w-full px-3.5 py-2.5 rounded-xl bg-black/35 border border-white/15 focus:border-pink-400 focus:outline-none text-sm text-white"
-              />
-            </div>
-
-            {/* Opciones tecnicas ocultas por defecto para no confundir */}
-            <div className="pt-1">
-              <button
-                type="button"
-                onClick={() => setVerOpcionesAvanzadas((v) => !v)}
-                className="text-xs text-indigo-200/80 hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <HelpCircle className="w-3.5 h-3.5 text-cyan-300" />
-                {verOpcionesAvanzadas
-                  ? "Ocultar cuentas tecnicas (ya configuradas)"
-                  : "Configurar cuentas de fundacion y auditor (opcional)"}
-                {verOpcionesAvanzadas ? (
-                  <ChevronUp className="w-3.5 h-3.5" />
-                ) : (
-                  <ChevronDown className="w-3.5 h-3.5" />
-                )}
-              </button>
-
-              {verOpcionesAvanzadas && (
-                <div className="mt-3 p-3.5 rounded-2xl bg-black/30 border border-white/10 space-y-3">
-                  <div>
-                    <label className="block text-[11px] text-indigo-200 mb-1">
-                      Cuenta de la Fundacion (automatica si se deja igual)
-                    </label>
-                    <input
-                      type="text"
-                      value={fundacion}
-                      onChange={(e) => setFundacion(e.target.value)}
-                      placeholder="Se asigna automaticamente al activar cuenta"
-                      className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-xs font-mono text-cyan-100"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-indigo-200 mb-1">
-                      Cuenta del Auditor / Verificador
-                    </label>
-                    <input
-                      type="text"
-                      value={verificador}
-                      onChange={(e) => setVerificador(e.target.value)}
-                      placeholder="Se asigna automaticamente al activar cuenta"
-                      className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-xs font-mono text-cyan-100"
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading || !wallet}
-              className="w-full py-4 rounded-2xl bg-gradient-to-r from-pink-500 via-rose-500 to-orange-400 hover:brightness-110 disabled:opacity-40 text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-lg shadow-pink-500/25 transition cursor-pointer"
-            >
-              Guardar {formatCop(copActualInput)} en Garantia{" "}
-              <ArrowRight className="w-4 h-4" />
+            <button type="submit" disabled={loading || !wallet} className="w-full py-4 rounded-2xl bg-gradient-to-r from-pink-500 to-orange-400 hover:brightness-110 disabled:opacity-40 font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-lg cursor-pointer">
+              Asegurar {formatCop(totalCop)} para {ninosNum} Kits <ArrowRight className="w-4 h-4" />
             </button>
           </form>
 
-          {/* Columna 2: Para la Fundacion (Super facil) */}
-          <div className="p-6 md:p-7 rounded-3xl bg-white/[0.08] backdrop-blur-2xl border border-white/15 flex flex-col justify-between space-y-6 shadow-2xl">
-            <div className="space-y-5">
-              <div className="flex items-center justify-between">
+          {/* Derecha: Cumplimiento y Cobro */}
+          <div className="xl:col-span-5 p-6 md:p-8 rounded-3xl bg-white/[0.08] backdrop-blur-2xl border border-white/15 flex flex-col justify-between space-y-6 shadow-2xl">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between border-b border-white/10 pb-3">
                 <div>
-                  <h3 className="text-lg font-extrabold text-white">
-                    Para la Fundacion: Reportar Entregas
-                  </h3>
-                  <p className="text-xs text-indigo-200/75">
-                    Confirma tus avances con un solo clic
-                  </p>
+                  <h3 className="text-xl font-black flex items-center gap-2"><CheckSquare className="w-5 h-5 text-cyan-300" /> 2. Entregas y Cobro</h3>
+                  <p className="text-xs text-indigo-200/80">Confirma kits completos entregados y cobra al 100%</p>
                 </div>
-                <span className="text-xs px-3 py-1 rounded-full bg-cyan-500/20 text-cyan-200 border border-cyan-400/30 font-semibold">
-                  Paso 2 y 3
-                </span>
+                <span className="text-xs px-3 py-1 rounded-full bg-cyan-500/20 text-cyan-200 font-bold">Paso 2 y 3</span>
               </div>
 
-              <div className="p-4 rounded-2xl bg-black/25 border border-white/10 text-xs text-indigo-100/85 leading-relaxed">
-                Cada vez que entregues kits o cumplas parte del proyecto,
-                confirma aqui el avance. Cuando llegues al{" "}
-                <strong className="text-emerald-300">100%</strong>, se activa el
-                boton verde para recibir tu dinero.
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => registrarAvance(estado ? Math.max(1, Math.round(estado.metaObjetivo * 0.5)) : 10)}
+                  disabled={loading || !activa || estado?.liberado}
+                  className="py-3.5 px-3 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 disabled:opacity-40 font-bold text-xs cursor-pointer"
+                >
+                  + Entregue el 50%
+                </button>
+                <button
+                  type="button"
+                  onClick={() => registrarAvance(estado ? Math.max(1, estado.metaObjetivo - estado.avanceActual) : 20)}
+                  disabled={loading || !activa || estado?.liberado}
+                  className="py-3.5 px-3 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 disabled:opacity-40 text-zinc-950 font-extrabold text-xs cursor-pointer"
+                >
+                  ✓ Complete el 100%
+                </button>
               </div>
 
-              {/* Botones de 1 clic para la fundacion */}
-              <div className="space-y-2.5">
-                <span className="block text-xs font-semibold text-indigo-100">
-                  Reportar avance rapido:
-                </span>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleRegistrarAvance(
-                        estado
-                          ? Math.max(1, Math.round(estado.metaObjetivo * 0.5))
-                          : 50
-                      )
-                    }
-                    disabled={loading || !estado || estado.liberado}
-                    className="py-3 px-3 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 disabled:opacity-40 text-cyan-100 font-bold text-xs transition cursor-pointer"
-                  >
-                    + Confirmar 50% de Entrega
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleRegistrarAvance(
-                        estado
-                          ? Math.max(
-                              1,
-                              estado.metaObjetivo - estado.avanceActual
-                            )
-                          : 100
-                      )
-                    }
-                    disabled={loading || !estado || estado.liberado}
-                    className="py-3 px-3 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 hover:brightness-110 disabled:opacity-40 text-zinc-950 font-extrabold text-xs shadow-lg shadow-cyan-500/20 transition cursor-pointer"
-                  >
-                    ✓ Completar el 100% Ahora
-                  </button>
-                </div>
-              </div>
-
-              {/* Opcion manual sencilla */}
-              <div className="pt-2">
-                <label className="block text-xs font-medium text-indigo-200/80 mb-1.5">
-                  O escribe cuantas unidades entregaste hoy:
-                </label>
+              <div>
+                <label className="block text-xs text-indigo-200 mb-1">O suma kits entregados hoy:</label>
                 <div className="flex gap-2">
-                  <input
-                    type="number"
-                    min="1"
-                    value={incremento}
-                    onChange={(e) => setIncremento(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-black/35 border border-white/15 text-sm text-white"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleRegistrarAvance()}
-                    disabled={loading || !estado || estado.liberado}
-                    className="px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-40 text-white font-bold text-xs whitespace-nowrap transition cursor-pointer"
-                  >
-                    Sumar unidades
+                  <input type="number" min="1" value={incremento} onChange={(e) => setIncremento(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-black/35 border border-white/15 text-sm" />
+                  <button type="button" onClick={() => registrarAvance()} disabled={loading || !activa || estado?.liberado} className="px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-40 font-bold text-xs cursor-pointer">
+                    Sumar
                   </button>
                 </div>
               </div>
             </div>
 
-            {/* Caja Final de Desembolso */}
             <div className="p-5 rounded-2xl bg-black/35 border border-white/15 space-y-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-indigo-200">Estado para cobrar:</span>
-                <span
-                  className={
-                    estado && estado.avanceActual >= estado.metaObjetivo
-                      ? "text-emerald-300 font-bold"
-                      : "text-amber-300 font-semibold"
-                  }
-                >
-                  {estado && estado.avanceActual >= estado.metaObjetivo
-                    ? "¡Listo! Ya puedes recibir el dinero"
-                    : "Falta completar el 100% de entregas"}
+              <div className="flex justify-between text-xs">
+                <span className="text-indigo-200">Estado de cobro:</span>
+                <span className={activa && estado && estado.avanceActual >= estado.metaObjetivo ? "text-emerald-300 font-bold" : "text-amber-300"}>
+                  {activa && estado && estado.avanceActual >= estado.metaObjetivo ? "¡Listo para recibir dinero!" : "Completa el 100% primero"}
                 </span>
               </div>
               <button
                 type="button"
-                onClick={handleLiberarFondos}
-                disabled={
-                  loading ||
-                  !estado ||
-                  estado.liberado ||
-                  estado.avanceActual < estado.metaObjetivo
-                }
-                className="w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-400 hover:brightness-110 disabled:opacity-35 text-zinc-950 font-black text-sm inline-flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/25 transition cursor-pointer"
+                onClick={cobrarMeta}
+                disabled={loading || !activa || !estado || estado.liberado || estado.avanceActual < estado.metaObjetivo}
+                className="w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 disabled:opacity-35 text-zinc-950 font-black text-sm inline-flex items-center justify-center gap-2 shadow-lg cursor-pointer"
               >
                 <CheckCircle2 className="w-5 h-5" />
-                {estado
-                  ? `Recibir ${formatCop(xlmToCop(estado.montoRetenidoXlm))} Ahora`
-                  : "Recibir Fondos de la Donacion"}
+                {activa && estado ? `Recibir ${formatCop(xlmToCop(estado.montoRetenidoXlm))} Ahora` : "Recibir Dinero"}
               </button>
             </div>
           </div>
         </div>
 
-        {/* Historial sencillo */}
-        {historial.length > 0 && (
-          <section className="p-6 rounded-3xl bg-white/[0.06] backdrop-blur-2xl border border-white/15 space-y-3">
-            <h3 className="text-sm font-bold text-cyan-200 flex items-center gap-2">
-              <Clock className="w-4 h-4 text-emerald-300" />
-              Comprobantes de Movimientos Realizados
-            </h3>
-            <div className="divide-y divide-white/10">
-              {historial.map((item, idx) => (
-                <div
-                  key={idx}
-                  className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                    <span className="font-bold text-white">{item.accion}</span>
-                    <span className="text-indigo-200/70">· {item.hora}</span>
-                  </div>
-                  <a
-                    href={`https://stellar.expert/explorer/testnet/tx/${item.hash}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-cyan-300 hover:underline font-semibold inline-flex items-center gap-1"
-                  >
-                    Ver recibo digital <ExternalLink className="w-3 h-3" />
-                  </a>
+        {/* Diploma */}
+        {diploma && (
+          <section className="p-6 rounded-3xl bg-gradient-to-br from-emerald-950 via-indigo-950 to-purple-950 border-2 border-emerald-400/60 space-y-4 shadow-2xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/15 pb-3">
+              <div className="flex items-center gap-3">
+                <FileBadge2 className="w-7 h-7 text-emerald-300" />
+                <div>
+                  <h4 className="font-black text-base">DIPLOMA OFICIAL DE META CUMPLIDA ({diploma.id})</h4>
+                  <p className="text-xs text-emerald-300">Fecha: {diploma.fecha} · 100% verificado</p>
                 </div>
-              ))}
+              </div>
+              <div className="flex gap-2">
+                <button onClick={() => window.print()} className="px-3.5 py-2 rounded-xl bg-white/15 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"><Printer className="w-4 h-4" /> Imprimir / PDF</button>
+                <button onClick={() => setDiploma(null)} className="px-3 py-2 rounded-xl bg-black/40 text-xs cursor-pointer">Cerrar</button>
+              </div>
+            </div>
+            <div className="grid sm:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-black/35"><span className="text-indigo-200/70">Programa:</span><p className="font-bold text-sm mt-0.5">{diploma.programa}</p></div>
+              <div className="p-3 rounded-xl bg-black/35"><span className="text-indigo-200/70">Donante:</span><p className="font-bold text-cyan-200 text-sm mt-0.5">{diploma.donante}</p></div>
+              <div className="p-3 rounded-xl bg-black/35"><span className="text-indigo-200/70">Impacto:</span><p className="font-bold text-amber-300 text-sm mt-0.5">{diploma.kits} kits completos</p></div>
+              <div className="p-3 rounded-xl bg-black/35"><span className="text-indigo-200/70">Desembolso:</span><p className="font-bold text-emerald-300 text-sm mt-0.5">{formatCop(diploma.montoCop)} (≈ ${diploma.montoUsd} USD)</p></div>
             </div>
           </section>
         )}
+
+        {/* Historial Tipo Excel */}
+        <section className="p-6 md:p-8 rounded-3xl bg-white/[0.08] backdrop-blur-2xl border border-white/15 space-y-5 shadow-2xl">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h3 className="text-xl font-black flex items-center gap-2"><Table className="w-5 h-5 text-emerald-300" /> Historial de Metas Cumplidas (Tipo Excel)</h3>
+              <p className="text-xs text-indigo-200/80">Registro historico de kits comprados, fechas, montos y diplomas descargables</p>
+            </div>
+            <div className="flex items-center gap-3">
+              <span className="px-3.5 py-2 rounded-xl bg-black/35 text-xs">
+                Total: <strong className="text-emerald-300">{historial.reduce((a, b) => a + b.kits, 0)} kits</strong> · <strong className="text-cyan-300">{formatCop(historial.reduce((a, b) => a + b.montoCop, 0))}</strong>
+              </span>
+              <button onClick={exportarExcel} className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-extrabold text-xs inline-flex items-center gap-1.5 cursor-pointer">
+                <Download className="w-4 h-4" /> Descargar Excel (.csv)
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto rounded-2xl border border-white/15 bg-black/30">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-white/15 bg-white/5 text-indigo-200 uppercase text-[11px]">
+                  <th className="py-3 px-4">ID</th>
+                  <th className="py-3 px-4">Fecha</th>
+                  <th className="py-3 px-4">Categoria</th>
+                  <th className="py-3 px-4">Programa</th>
+                  <th className="py-3 px-4 text-center">Kits</th>
+                  <th className="py-3 px-4">Valor (COP / USD)</th>
+                  <th className="py-3 px-4">Estado</th>
+                  <th className="py-3 px-4 text-right">Diploma</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/10">
+                {historial.map((r) => (
+                  <tr key={r.id} className="hover:bg-white/[0.04]">
+                    <td className="py-3 px-4 font-mono font-bold text-cyan-300">{r.id}</td>
+                    <td className="py-3 px-4 whitespace-nowrap"><Calendar className="w-3.5 h-3.5 inline mr-1 text-indigo-300" />{r.fecha}</td>
+                    <td className="py-3 px-4 font-semibold">{r.categoria}</td>
+                    <td className="py-3 px-4">{r.programa}</td>
+                    <td className="py-3 px-4 text-center"><span className="px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-200 font-bold">{r.kits} kits</span></td>
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <div className="font-bold text-emerald-300">{formatCop(r.montoCop)}</div>
+                      <div className="text-[11px] text-indigo-200/70">{r.montoXlm} XLM · ≈ ${r.montoUsd} USD</div>
+                    </td>
+                    <td className="py-3 px-4"><span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 font-semibold">{r.estado}</span></td>
+                    <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                      <button onClick={() => setDiploma(r)} className="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 font-bold inline-flex items-center gap-1 cursor-pointer">
+                        <FileBadge2 className="w-3.5 h-3.5 text-amber-300" /> Ver Diploma
+                      </button>
+                      {r.txHash !== "sample-001" && (
+                        <a href={`https://stellar.expert/explorer/testnet/tx/${r.txHash}`} target="_blank" rel="noreferrer" className="px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-200 inline-flex items-center gap-1">
+                          Red <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       </div>
     </main>
   );
