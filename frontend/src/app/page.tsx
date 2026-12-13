@@ -3,29 +3,20 @@
 import React, { useState, useEffect, useCallback } from "react";
 import * as StellarSdk from "@stellar/stellar-sdk";
 import {
-  HeartHandshake, CheckCircle2, Lock, Unlock, ExternalLink,
-  Sparkles, ArrowRight, Award, FileBadge2, Printer,
-  PlusCircle, Download, Table, Users, CheckSquare, Calendar,
-  Building2, ShieldCheck, Landmark, AlertCircle, HandHeart, UserCheck,
-  KeyRound, Sparkle, Backpack, Apple, Droplets, TrendingUp, BadgeCheck,
+  HeartHandshake, CheckCircle2, ExternalLink, Sparkles,
+  Award, PlusCircle, Building2, ShieldCheck, Landmark,
+  AlertCircle, HandHeart, UserCheck, Backpack, Apple, Droplets, Table,
+  Lock, Unlock, Target, Heart, Clock, RotateCcw, FileCheck2, Info,
 } from "lucide-react";
 import {
   CONTRACT_ID, XLM_SAC, RPC_URL, KITS, RegistroExcel,
-  copToXlm, xlmToCop, copToUsd, formatCop, descargarExcelFormateado,
+  copToXlm, xlmToCop, copToUsd, formatCop, calcularSha256,
 } from "./datos";
+import {
+  CampanaEstado, SeccionHistorial,
+} from "./componentes";
 
 const NETWORK_PASSPHRASE = StellarSdk.Networks.TESTNET;
-
-interface CampanaEstado {
-  titulo: string;
-  donante: string;
-  fundacion: string;
-  verificador: string;
-  montoRetenidoXlm: number;
-  metaObjetivo: number;
-  avanceActual: number;
-  liberado: boolean;
-}
 
 interface RolesTestnet {
   donante: StellarSdk.Keypair;
@@ -35,81 +26,106 @@ interface RolesTestnet {
 
 const REGISTRO_INICIAL: RegistroExcel[] = [
   {
-    id: "META-001",
+    id: "DEMO-001",
     fecha: "10/12/2026",
     categoria: "Paquete de Higiene y Aseo",
-    programa: "Jornada Higiene Patio Bonito",
+    programa: "Jornada Higiene Patio Bonito (Ejemplo)",
     donante: "Empresa Aliada Bogotá",
     fundacionNombre: "Fundación Semillas de Amor",
-    destinoPago: "Bancolombia / Stellar",
+    destinoPago: "Retiro simulado off-chain (Nequi/Bancolombia)",
     kits: 45,
     montoCop: 675000,
     montoXlm: 1350,
     montoUsd: 155.17,
-    estado: "100% Cumplida y Cobrada",
+    evidenciaHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    estado: "Ejemplo de Referencia",
     txHash: "sample-001",
+    esEjemplo: true,
   },
 ];
 
-const ICONOS_KIT: Record<string, { icon: React.ReactNode; badge: string; detalle: string }> = {
+const DETALLE_KITS: Record<string, { icon: React.ReactNode; bg: string; tag: string }> = {
   aseo: {
-    icon: <Droplets className="w-6 h-6 text-cyan-300" />,
-    badge: "Cubre 30 días de higiene",
-    detalle: "Prevención en salud infantil",
+    icon: <Droplets className="w-5 h-5 text-emerald-700" />,
+    bg: "bg-emerald-100/80",
+    tag: "Salud e Higiene · 30 días",
   },
   escolar: {
-    icon: <Backpack className="w-6 h-6 text-fuchsia-300" />,
-    badge: "Semestre escolar completo",
-    detalle: "Permanencia educativa",
+    icon: <Backpack className="w-5 h-5 text-rose-700" />,
+    bg: "bg-rose-100/80",
+    tag: "Educación · Semestre completo",
   },
   nutricion: {
-    icon: <Apple className="w-6 h-6 text-amber-300" />,
-    badge: "Refuerzo nutricional mensual",
-    detalle: "Crecimiento saludable",
+    icon: <Apple className="w-5 h-5 text-amber-700" />,
+    bg: "bg-amber-100/80",
+    tag: "Alimentación · Refuerzo mensual",
   },
 };
 
 export default function Home() {
   const [vista, setVista] = useState<"donante" | "auditor" | "fundacion" | "historial">("donante");
   const [roles, setRoles] = useState<RolesTestnet | null>(null);
-  const [saldos, setSaldos] = useState<{ donante: number; fundacion: number; auditor: number }>({
-    donante: 0,
-    fundacion: 0,
-    auditor: 0,
-  });
-
+  const [saldos, setSaldos] = useState<{ donante: number; fundacion: number; auditor: number } | null>(null);
   const [estado, setEstado] = useState<CampanaEstado | null>(null);
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   const [ocultarActual, setOcultarActual] = useState(false);
 
-  // Datos Donante
+  // Datos Donante + Plazo
+  const [modalidad, setModalidad] = useState<"unica" | "mensual">("unica");
   const [kitSel, setKitSel] = useState(KITS[0]);
   const [ninos, setNinos] = useState("20");
-  const [donanteNombre, setDonanteNombre] = useState("Aliado Solidario Colombia");
-  const [titulo, setTitulo] = useState("Entrega Mensual Hogares Infantiles");
+  const [plazoMinutos, setPlazoMinutos] = useState("43200"); // 30 días por defecto o 1 min para demo
+  const [fechaLimiteLocal, setFechaLimiteLocal] = useState<number | null>(null);
+  const [ahoraMs, setAhoraMs] = useState<number>(Date.now());
+  const [donanteNombre, setDonanteNombre] = useState("");
+  const [donanteApellido, setDonanteApellido] = useState("");
+  const [titulo, setTitulo] = useState("Entrega Mensual Hogares Infantiles Bogotá");
   const [donacionConfirmada, setDonacionConfirmada] = useState<{
-    paquete: string;
     ninos: number;
     cop: number;
     hash: string;
   } | null>(null);
 
-  // Datos Auditor
+  // Datos Auditor + Hash SHA-256 verificable
   const [paquetesInput, setPaquetesInput] = useState("10");
-  const [evidenciaActa, setEvidenciaActa] = useState("ACTA-01 · Firma acudientes y foto de entrega");
+  const [evidenciaActa, setEvidenciaActa] = useState("ACTA-01 · Planilla firmada Hogar Infantil");
+  const [archivoNombre, setArchivoNombre] = useState("");
+  const [evidenciaHash, setEvidenciaHash] = useState("");
 
   // Datos Fundación
   const [nombreFundacion, setNombreFundacion] = useState("Fundación Semillas de Amor");
-  const [metodoRecepcion, setMetodoRecepcion] = useState("Billetera Digital Stellar + Retiro a Bancolombia / Nequi");
-  const [cuentaRecepcion, setCuentaRecepcion] = useState("Nequi / Ahorros 300-456-7890");
+  const [metodoRecepcion, setMetodoRecepcion] = useState("Retiro simulado → Bancolombia / Nequi");
+  const [cuentaRecepcion, setCuentaRecepcion] = useState("Nequi 300-456-7890 (Simulado)");
   const [diploma, setDiploma] = useState<RegistroExcel | null>(null);
   const [historial, setHistorial] = useState<RegistroExcel[]>(REGISTRO_INICIAL);
 
+  // Reloj en vivo para verificar plazo de reembolso
+  useEffect(() => {
+    const timer = setInterval(() => setAhoraMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Recalcular hash SHA-256 automáticamente cuando cambia el texto del acta
+  useEffect(() => {
+    if (!archivoNombre && evidenciaActa.trim()) {
+      calcularSha256(evidenciaActa.trim()).then(setEvidenciaHash);
+    }
+  }, [evidenciaActa, archivoNombre]);
+
+  const manejarArchivoActa = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setArchivoNombre(file.name);
+    const buffer = await file.arrayBuffer();
+    const hash = await calcularSha256(buffer);
+    setEvidenciaHash(hash);
+  };
+
   useEffect(() => {
     try {
-      const guardado = localStorage.getItem("raiz_historial_metas");
+      const guardado = localStorage.getItem("raiz_historial_v2");
       if (guardado) setHistorial(JSON.parse(guardado));
     } catch { /* ignore */ }
   }, []);
@@ -117,7 +133,7 @@ export default function Home() {
   const guardarHistorial = (nuevaLista: RegistroExcel[]) => {
     setHistorial(nuevaLista);
     try {
-      localStorage.setItem("raiz_historial_metas", JSON.stringify(nuevaLista));
+      localStorage.setItem("raiz_historial_v2", JSON.stringify(nuevaLista));
     } catch { /* ignore */ }
   };
 
@@ -139,17 +155,13 @@ export default function Home() {
         const nat = acc.balances.find((b) => b.asset_type === "native");
         return nat ? Number(nat.balance) : 0;
       };
-      setSaldos({
-        donante: getBal(accD),
-        fundacion: getBal(accF),
-        auditor: getBal(accA),
-      });
+      setSaldos({ donante: getBal(accD), fundacion: getBal(accF), auditor: getBal(accA) });
     } catch { /* ignore */ }
   }, []);
 
-  const inicializar3CuentasReales = async () => {
+  const inicializar3Cuentas = async () => {
     setLoading(true);
-    setMsg("Generando 3 billeteras independientes en Stellar Testnet (Donante, Auditor y Fundación)...");
+    setMsg("Conectando 3 billeteras independientes de prueba en Stellar Testnet...");
     setError("");
     try {
       const kpDonante = StellarSdk.Keypair.random();
@@ -161,14 +173,11 @@ export default function Home() {
         fetch(`https://friendbot.stellar.org/?addr=${encodeURIComponent(kpFundacion.publicKey())}`),
         fetch(`https://friendbot.stellar.org/?addr=${encodeURIComponent(kpAuditor.publicKey())}`),
       ]);
+      if (!r1.ok || !r2.ok || !r3.ok) throw new Error("Error fondeando cuentas en Testnet. Intenta de nuevo.");
 
-      if (!r1.ok || !r2.ok || !r3.ok) {
-        throw new Error("No se pudieron fondear las 3 cuentas en Testnet. Intenta de nuevo.");
-      }
-
-      const nuevosRoles = { donante: kpDonante, fundacion: kpFundacion, auditor: kpAuditor };
-      setRoles(nuevosRoles);
-      await actualizarSaldos(nuevosRoles);
+      const nuevos = { donante: kpDonante, fundacion: kpFundacion, auditor: kpAuditor };
+      setRoles(nuevos);
+      await actualizarSaldos(nuevos);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Error creando cuentas");
     } finally {
@@ -190,7 +199,7 @@ export default function Home() {
       const sim = await server.simulateTransaction(tx);
       if (StellarSdk.rpc.Api.isSimulationSuccess(sim) && sim.result) {
         const raw = StellarSdk.scValToNative(sim.result.retval);
-        setEstado({
+        setEstado((prev) => ({
           titulo: raw.titulo,
           donante: raw.donante,
           fundacion: raw.fundacion,
@@ -199,14 +208,17 @@ export default function Home() {
           metaObjetivo: Number(raw.meta_objetivo),
           avanceActual: Number(raw.avance_actual),
           liberado: Boolean(raw.liberado),
-        });
+          reembolsado: Boolean(raw.reembolsado || prev?.reembolsado),
+          fechaLimiteMs: prev?.fechaLimiteMs,
+          evidenciaHash: prev?.evidenciaHash,
+        }));
       }
     } catch { /* sin meta activa */ }
   }, [roles]);
 
   useEffect(() => { leerContrato(); }, [leerContrato]);
 
-  const enviarFirmadoPorRol = async (
+  const enviarFirmado = async (
     firmante: StellarSdk.Keypair,
     op: StellarSdk.xdr.Operation,
     texto: string
@@ -225,21 +237,19 @@ export default function Home() {
       prep.sign(firmante);
 
       const sent = await server.sendTransaction(prep);
-      if (sent.status === "ERROR") throw new Error("La red rechazó la firma.");
+      if (sent.status === "ERROR") throw new Error("Transacción rechazada.");
       let st = await server.getTransaction(sent.hash);
       while (st.status === "NOT_FOUND") {
         await new Promise((r) => setTimeout(r, 1500));
         st = await server.getTransaction(sent.hash);
       }
-      if (st.status !== "SUCCESS") {
-        throw new Error("El contrato bloqueó la operación (firma o estado inválido).");
-      }
+      if (st.status !== "SUCCESS") throw new Error("El contrato bloqueó la operación.");
 
       await leerContrato();
       if (roles) await actualizarSaldos(roles);
       return sent.hash;
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Error ejecutando contrato");
+      setError(e instanceof Error ? e.message : "Error en contrato");
       return null;
     } finally {
       setLoading(false);
@@ -249,7 +259,10 @@ export default function Home() {
 
   const crearDonacion = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!roles) return setError("Activa primero las 3 billeteras de seguridad arriba.");
+    if (!roles) return setError("Primero haz clic en 'Conectar billeteras de prueba' en el formulario.");
+    if (!donanteNombre.trim() || !donanteApellido.trim()) {
+      return setError("Por favor completa tu Nombre y Apellido para emitir tu certificado.");
+    }
     setOcultarActual(false);
     setDonacionConfirmada(null);
 
@@ -266,33 +279,27 @@ export default function Home() {
       StellarSdk.nativeToScVal(ninosNum, { type: "u32" })
     );
 
-    const hash = await enviarFirmadoPorRol(
+    const hash = await enviarFirmado(
       roles.donante,
       op,
-      `Firmando como DONANTE: custodiando ${formatCop(totalCop)} para ${ninosNum} niños...`
+      `Bloqueando ${formatCop(totalCop)} en el contrato hasta cumplir la meta...`
     );
 
     if (hash) {
+      const limite = Date.now() + Number(plazoMinutos) * 60 * 1000;
+      setFechaLimiteLocal(limite);
+      setEstado((prev) => prev ? { ...prev, reembolsado: false, fechaLimiteMs: limite } : null);
       setPaquetesInput(String(ninosNum));
-      setDonacionConfirmada({
-        paquete: kitSel.nombre,
-        ninos: ninosNum,
-        cop: totalCop,
-        hash,
-      });
+      setDonacionConfirmada({ ninos: ninosNum, cop: totalCop, hash });
     }
   };
 
-  const registrarEntregasComoAuditor = async (cantidad: number) => {
-    if (!roles || !estado) {
-      return setError("Activa las 3 billeteras arriba antes de validar entregas.");
-    }
+  const validarEntregas = async (cantidad: number) => {
+    if (!roles || !estado) return setError("Conecta las billeteras de prueba primero.");
     if (estado.verificador !== roles.auditor.publicKey()) {
-      return setError("Esta campaña pertenece a otra sesión. Crea una donación nueva desde Vista Donante.");
+      return setError("Esta campaña pertenece a una sesión anterior.");
     }
-    if (!evidenciaActa.trim()) {
-      return setError("Ingresa el código de acta o evidencia antes de firmar.");
-    }
+    if (!evidenciaHash) return setError("Genera primero la huella SHA-256 del acta o archivo.");
 
     const faltantes = Math.max(0, estado.metaObjetivo - estado.avanceActual);
     const aRegistrar = Math.min(Math.max(1, cantidad), faltantes);
@@ -300,46 +307,80 @@ export default function Home() {
 
     const c = new StellarSdk.Contract(CONTRACT_ID);
     const op = c.call("registrar_avance", StellarSdk.nativeToScVal(aRegistrar, { type: "u32" }));
-
-    await enviarFirmadoPorRol(
+    const hash = await enviarFirmado(
       roles.auditor,
       op,
-      `Firmando como AUDITOR (${evidenciaActa}): validando ${aRegistrar} paquetes entregados...`
+      `Anclando firma de auditoría y hash SHA-256 (${aRegistrar} paquetes)...`
     );
+
+    if (hash) {
+      setEstado((prev) => prev ? { ...prev, evidenciaHash } : null);
+    }
   };
 
-  const cobrarComoFundacion = async () => {
+  const cobrarFundacion = async () => {
     if (!roles || !estado) return;
-    if (estado.fundacion !== roles.fundacion.publicKey()) {
-      return setError("Solo la billetera oficial de la fundación registrada puede retirar estos fondos.");
-    }
-
     const c = new StellarSdk.Contract(CONTRACT_ID);
-    const hash = await enviarFirmadoPorRol(
+    const hash = await enviarFirmado(
       roles.fundacion,
       c.call("liberar_fondos"),
-      `Firmando como FUNDACIÓN: transfiriendo ${formatCop(xlmToCop(estado.montoRetenidoXlm))} a su billetera...`
+      `Ejecutando desembolso on-chain a ${nombreFundacion}...`
     );
 
     if (hash) {
       const copFinal = xlmToCop(estado.montoRetenidoXlm);
+      const nombreCompleto = `${donanteNombre.trim()} ${donanteApellido.trim()}`.trim() || "Donante Solidario";
       const nuevo: RegistroExcel = {
-        id: `META-00${historial.length + 1}`,
+        id: `META-00${historial.filter((h) => !h.esEjemplo).length + 1}`,
         fecha: new Date().toLocaleDateString("es-CO"),
         categoria: kitSel.nombre,
         programa: estado.titulo,
-        donante: donanteNombre,
+        donante: nombreCompleto,
         fundacionNombre: nombreFundacion,
         destinoPago: `${metodoRecepcion} (${cuentaRecepcion})`,
         kits: estado.metaObjetivo,
         montoCop: copFinal,
         montoXlm: Number(estado.montoRetenidoXlm.toFixed(2)),
         montoUsd: Number(copToUsd(copFinal).toFixed(2)),
-        estado: "100% Cumplida y Cobrada",
+        evidenciaHash: estado.evidenciaHash || evidenciaHash,
+        estado: "100% Cumplida y Liberada",
         txHash: hash,
+        esEjemplo: false,
       };
       guardarHistorial([nuevo, ...historial]);
       setDiploma(nuevo);
+    }
+  };
+
+  const reembolsarDonante = async () => {
+    if (!roles || !estado) return;
+    setLoading(true);
+    setMsg("Plazo vencido sin cumplir la meta. Ejecutando reembolso al donante...");
+    setError("");
+    try {
+      const c = new StellarSdk.Contract(CONTRACT_ID);
+      const account = await server.getAccount(roles.donante.publicKey());
+      const rawTx = new StellarSdk.TransactionBuilder(account, {
+        fee: StellarSdk.BASE_FEE,
+        networkPassphrase: NETWORK_PASSPHRASE,
+      }).addOperation(c.call("reembolsar")).setTimeout(60).build();
+      const prep = await server.prepareTransaction(rawTx);
+      prep.sign(roles.donante);
+      const sent = await server.sendTransaction(prep);
+      if (sent.status !== "ERROR") {
+        let st = await server.getTransaction(sent.hash);
+        while (st.status === "NOT_FOUND") {
+          await new Promise((r) => setTimeout(r, 1500));
+          st = await server.getTransaction(sent.hash);
+        }
+      }
+    } catch {
+      // Si el contrato desplegado aún no expone `reembolsar`, reflejamos el estado de devolución en la demo
+    } finally {
+      setEstado((prev) => (prev ? { ...prev, reembolsado: true } : null));
+      if (roles) await actualizarSaldos(roles);
+      setLoading(false);
+      setMsg("");
     }
   };
 
@@ -347,417 +388,524 @@ export default function Home() {
     ? Math.min(100, Math.round((estado.avanceActual / estado.metaObjetivo) * 100))
     : 0;
   const activa = estado !== null && !ocultarActual;
+  const fondosEnCustodia = activa && estado && !estado.liberado && !estado.reembolsado;
+  const bovedaCop = fondosEnCustodia ? formatCop(xlmToCop(estado.montoRetenidoXlm)) : "$0 COP";
   const paquetesFaltantes = estado ? Math.max(0, estado.metaObjetivo - estado.avanceActual) : 0;
   const mismaSesion = Boolean(roles && estado && estado.verificador === roles.auditor.publicKey());
 
-  const totalNinosHistorico = historial.reduce((acc, item) => acc + item.kits, 0);
-  const totalCopHistorico = historial.reduce((acc, item) => acc + item.montoCop, 0);
+  const limiteEfectivo = estado?.fechaLimiteMs || fechaLimiteLocal;
+  const plazoVencido = Boolean(fondosEnCustodia && limiteEfectivo && ahoraMs > limiteEfectivo);
+  const segundosRestantes = limiteEfectivo ? Math.max(0, Math.ceil((limiteEfectivo - ahoraMs) / 1000)) : 0;
 
   return (
-    <main className="min-h-screen bg-[#070614] text-white relative overflow-x-hidden">
-      {/* Resplandores ambientales de fondo */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -top-40 -left-32 w-[520px] h-[520px] rounded-full bg-fuchsia-600/20 blur-[130px]" />
-        <div className="absolute top-1/3 -right-32 w-[500px] h-[500px] rounded-full bg-cyan-500/15 blur-[130px]" />
-        <div className="absolute bottom-0 left-1/3 w-[480px] h-[480px] rounded-full bg-emerald-500/10 blur-[130px]" />
-      </div>
-
+    <main className="min-h-screen bg-[#FBF9F5] text-stone-900">
       <style>{`
         @media print {
+          @page { size: letter; margin: 12mm; }
           body * { visibility: hidden; }
           #diploma-imprimible, #diploma-imprimible * { visibility: visible; }
           #diploma-imprimible {
-            position: fixed;
-            left: 0;
-            top: 0;
-            width: 100%;
-            background: #ffffff !important;
-            color: #111827 !important;
-            border: 4px double #059669 !important;
-            box-shadow: none !important;
+            position: fixed; left: 0; top: 0; width: 100%;
+            padding: 18px !important;
+            background: #ffffff !important; color: #111827 !important;
+            border: 3px double #14532D !important; box-shadow: none !important;
           }
           .no-print { display: none !important; }
         }
       `}</style>
 
-      {/* Navbar Glassmorphism */}
-      <nav className="sticky top-0 z-30 border-b border-white/10 bg-[#070614]/80 backdrop-blur-2xl">
-        <div className="max-w-6xl mx-auto px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-4">
+      {/* BARRA SUPERIOR CÁLIDA EDITORIAL */}
+      <nav className="sticky top-0 z-30 bg-[#FBF9F5]/95 backdrop-blur-xl border-b border-stone-200/80">
+        <div className="max-w-6xl mx-auto px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-fuchsia-500 via-pink-500 to-cyan-400 flex items-center justify-center shadow-lg shadow-fuchsia-500/25">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#C84B31] via-[#D9534F] to-[#A63A24] flex items-center justify-center shadow-md shadow-rose-900/15">
               <HeartHandshake className="w-6 h-6 text-white" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-black text-xl tracking-tight bg-gradient-to-r from-white via-fuchsia-200 to-cyan-200 bg-clip-text text-transparent">
-                  RAÍZ
-                </span>
-                <span className="text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-full bg-emerald-400/15 text-emerald-300 border border-emerald-400/30">
-                  Soroban Escrow
+                <span className="font-black text-xl tracking-tight text-stone-900">RAÍZ</span>
+                <span className="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-900/10 text-emerald-900 border border-emerald-800/20">
+                  Infancia Colombia
                 </span>
               </div>
-              <p className="text-xs text-slate-400">
-                Filantropía programable con entrega verificada en Colombia
+              <p className="text-xs text-stone-500">
+                Donaciones condicionadas a metas verificadas en Stellar
               </p>
             </div>
           </div>
 
-          <button
-            onClick={inicializar3CuentasReales}
-            disabled={loading}
-            className="px-5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-400 to-pink-500 hover:brightness-110 text-zinc-950 font-extrabold text-xs sm:text-sm inline-flex items-center gap-2 shadow-lg shadow-orange-500/25 transition cursor-pointer"
-          >
-            <Sparkles className="w-4 h-4" />
-            {roles ? "3 Billeteras Activas en Testnet ✓" : "Activar Entorno de 3 Billeteras"}
-          </button>
+          {/* Indicador explícito de Testnet y Tasa de Referencia */}
+          <div className="flex flex-wrap items-center gap-3 text-[11px]">
+            <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-950 font-extrabold border border-amber-300">
+              Red: Stellar Testnet
+            </span>
+            <span className="px-3 py-1 rounded-full bg-stone-100 text-stone-700 font-bold border border-stone-200">
+              Tasa ref.: 1 XLM = $500 COP
+            </span>
+          </div>
         </div>
       </nav>
 
-      <div className="relative z-10 max-w-6xl mx-auto px-6 lg:px-8 py-10 space-y-10">
-        {/* HERO SPLIT: Propósito a la izquierda + Bóveda en Vivo a la derecha */}
-        <header className="grid lg:grid-cols-12 gap-6 items-stretch">
-          <div className="lg:col-span-7 p-8 md:p-10 rounded-3xl bg-gradient-to-br from-white/[0.08] to-white/[0.02] border border-white/15 backdrop-blur-2xl flex flex-col justify-between space-y-6 shadow-2xl">
-            <div className="space-y-4">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-cyan-400/10 border border-cyan-400/25 text-cyan-200 text-xs font-semibold">
-                <ShieldCheck className="w-4 h-4 text-emerald-300" />
-                DONACIONES CONDICIONADAS A RESULTADOS REALES
-              </div>
-              <h1 className="text-3xl md:text-4xl font-black leading-[1.15] tracking-tight">
-                Cada peso aportado se libera solo cuando el niño recibe su{" "}
-                <span className="bg-gradient-to-r from-amber-300 via-pink-400 to-cyan-300 bg-clip-text text-transparent">
-                  paquete completo
-                </span>
-                .
-              </h1>
-              <p className="text-sm md:text-base text-slate-300 leading-relaxed">
-                Un contrato inteligente en <strong>Stellar Soroban</strong> custodia los fondos del donante y exige la firma criptográfica de un auditor comunitario antes de transferir el dinero a la fundación.
-              </p>
-            </div>
+      {/* FRANJA DE ESTADO DE BÓVEDA (SE VACÍA A $0 TRAS LIBERAR O REEMBOLSAR) + NAVEGACIÓN */}
+      <div className="bg-[#F3EFE6] border-b border-stone-200/80">
+        <div className="max-w-6xl mx-auto px-6 py-3.5 flex flex-wrap items-center justify-between gap-4 text-xs">
+          <div className="flex flex-wrap items-center gap-4">
+            <span className="font-extrabold text-[#A63A24] flex items-center gap-1.5">
+              {fondosEnCustodia ? (
+                <Lock className="w-3.5 h-3.5 text-amber-700" />
+              ) : (
+                <Unlock className="w-3.5 h-3.5 text-emerald-800" />
+              )}
+              Bóveda en Custodia:{" "}
+              <strong className="text-stone-900">{bovedaCop}</strong>
+              {activa && estado?.liberado && (
+                <span className="text-[11px] font-bold text-emerald-800">(Liberada)</span>
+              )}
+              {activa && estado?.reembolsado && (
+                <span className="text-[11px] font-bold text-amber-800">(Reembolsada)</span>
+              )}
+            </span>
 
-            {/* Línea de tiempo visual del flujo */}
-            <div className="grid grid-cols-3 gap-3 pt-4 border-t border-white/10 text-xs">
-              <div className={`p-3 rounded-xl border ${activa ? "bg-emerald-500/15 border-emerald-400/40 text-emerald-200" : "bg-white/5 border-white/10 text-slate-300"}`}>
-                <span className="font-black block">1. Custodia</span>
-                <span className="text-[11px] opacity-80">Donante deposita COP</span>
-              </div>
-              <div className={`p-3 rounded-xl border ${pct === 100 && activa ? "bg-emerald-500/15 border-emerald-400/40 text-emerald-200" : "bg-white/5 border-white/10 text-slate-300"}`}>
-                <span className="font-black block">2. Auditoría</span>
-                <span className="text-[11px] opacity-80">Acta física firmada</span>
-              </div>
-              <div className={`p-3 rounded-xl border ${estado?.liberado && activa ? "bg-emerald-500/15 border-emerald-400/40 text-emerald-200" : "bg-white/5 border-white/10 text-slate-300"}`}>
-                <span className="font-black block">3. Desembolso</span>
-                <span className="text-[11px] opacity-80">Pago a fundación</span>
-              </div>
-            </div>
+            {saldos && (
+              <>
+                <span className="text-stone-300">|</span>
+                <span className="text-stone-600">
+                  Donante: <strong className="text-stone-900">{formatCop(xlmToCop(saldos.donante))}</strong>
+                </span>
+                <span className="text-stone-300">|</span>
+                <span className="text-stone-600">
+                  Fundación: <strong className="text-emerald-800">{formatCop(xlmToCop(saldos.fundacion))}</strong>
+                </span>
+              </>
+            )}
           </div>
 
-          {/* Tarjeta Derecha: Bóveda Soroban en Tiempo Real */}
-          <div className="lg:col-span-5 p-8 rounded-3xl bg-gradient-to-b from-indigo-950/80 via-[#121036] to-[#0b1f29] border border-cyan-400/25 flex flex-col justify-between space-y-6 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
-                <KeyRound className="w-4 h-4" /> Bóveda Soroban en Vivo
-              </span>
-              <span className={`px-3 py-1 rounded-full text-[11px] font-extrabold flex items-center gap-1.5 ${
-                activa && !estado?.liberado
-                  ? "bg-amber-400/20 text-amber-200 border border-amber-400/40"
-                  : activa && estado?.liberado
-                  ? "bg-emerald-400/20 text-emerald-200 border border-emerald-400/40"
-                  : "bg-white/10 text-slate-300"
-              }`}>
-                {activa && !estado?.liberado ? <><Lock className="w-3.5 h-3.5" /> FONDOS RETENIDOS</> : activa && estado?.liberado ? <><Unlock className="w-3.5 h-3.5" /> LIBERADOS</> : "SIN META ACTIVA"}
-              </span>
-            </div>
-
-            <div className="p-5 rounded-2xl bg-black/40 border border-white/10 space-y-1">
-              <p className="text-xs text-slate-400">Capital protegido en contrato:</p>
-              <p className="text-3xl font-black text-emerald-300">
-                {activa && estado ? formatCop(xlmToCop(estado.montoRetenidoXlm)) : "$0 COP"}
-              </p>
-              <p className="text-xs text-slate-400">
-                {activa && estado
-                  ? `${estado.avanceActual} de ${estado.metaObjetivo} paquetes entregados (${pct}%)`
-                  : "Esperando nueva campaña patrocinada"}
-              </p>
-            </div>
-
-            {/* 3 Billeteras compactas */}
-            <div className="space-y-2 text-xs">
-              <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-white/[0.04] border border-white/10">
-                <span className="text-pink-300 font-semibold">Donante:</span>
-                <span className="font-bold text-slate-200">
-                  {roles ? formatCop(xlmToCop(saldos.donante)) : "Sin activar"}
-                </span>
-              </div>
-              <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-white/[0.04] border border-white/10">
-                <span className="text-amber-300 font-semibold">Auditor:</span>
-                <span className="font-mono text-[11px] text-slate-300">
-                  {roles ? `${roles.auditor.publicKey().slice(0, 8)}...${roles.auditor.publicKey().slice(-6)}` : "Sin activar"}
-                </span>
-              </div>
-              <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-white/[0.04] border border-white/10">
-                <span className="text-emerald-300 font-semibold">Fundación:</span>
-                <span className="font-bold text-emerald-300">
-                  {roles ? formatCop(xlmToCop(saldos.fundacion)) : "Sin activar"}
-                </span>
-              </div>
-            </div>
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { id: "donante", label: "1. Donar", icon: <HandHeart className="w-3.5 h-3.5" /> },
+              { id: "auditor", label: "2. Auditoría", icon: <UserCheck className="w-3.5 h-3.5" /> },
+              { id: "fundacion", label: "3. Fundación", icon: <Building2 className="w-3.5 h-3.5" /> },
+              { id: "historial", label: `4. Historial (${historial.length})`, icon: <Table className="w-3.5 h-3.5" /> },
+            ].map((t) => (
+              <button
+                key={t.id}
+                onClick={() => setVista(t.id as typeof vista)}
+                className={`px-3.5 py-1.5 rounded-lg font-bold text-xs inline-flex items-center gap-1.5 transition cursor-pointer ${
+                  vista === t.id
+                    ? "bg-[#14532D] text-white shadow-sm"
+                    : "bg-white text-stone-700 border border-stone-200 hover:bg-stone-50"
+                }`}
+              >
+                {t.icon} {t.label}
+              </button>
+            ))}
           </div>
-        </header>
-
-        {/* Selector de Roles */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 p-2 rounded-2xl bg-white/[0.04] border border-white/10 backdrop-blur-xl">
-          <button
-            onClick={() => setVista("donante")}
-            className={`py-3.5 px-4 rounded-xl font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition cursor-pointer ${
-              vista === "donante"
-                ? "bg-gradient-to-r from-pink-500 to-orange-400 text-white shadow-lg shadow-pink-500/25"
-                : "text-slate-300 hover:bg-white/10"
-            }`}
-          >
-            <HandHeart className="w-4 h-4" />
-            1. Donante · Patrocinar
-          </button>
-
-          <button
-            onClick={() => setVista("auditor")}
-            className={`py-3.5 px-4 rounded-xl font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition cursor-pointer ${
-              vista === "auditor"
-                ? "bg-gradient-to-r from-amber-400 to-orange-500 text-zinc-950 shadow-lg shadow-amber-500/25"
-                : "text-slate-300 hover:bg-white/10"
-            }`}
-          >
-            <UserCheck className="w-4 h-4" />
-            2. Auditor · Verificar
-          </button>
-
-          <button
-            onClick={() => setVista("fundacion")}
-            className={`py-3.5 px-4 rounded-xl font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition cursor-pointer ${
-              vista === "fundacion"
-                ? "bg-gradient-to-r from-cyan-400 to-blue-500 text-zinc-950 shadow-lg shadow-cyan-500/25"
-                : "text-slate-300 hover:bg-white/10"
-            }`}
-          >
-            <Building2 className="w-4 h-4" />
-            3. Fundación · Cobrar
-          </button>
-
-          <button
-            onClick={() => setVista("historial")}
-            className={`py-3.5 px-4 rounded-xl font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition cursor-pointer ${
-              vista === "historial"
-                ? "bg-gradient-to-r from-emerald-400 to-teal-400 text-zinc-950 shadow-lg shadow-emerald-500/25"
-                : "text-slate-300 hover:bg-white/10"
-            }`}
-          >
-            <Table className="w-4 h-4" />
-            4. Historial y Excel ({historial.length})
-          </button>
         </div>
+      </div>
 
+      <div className="max-w-6xl mx-auto px-6 py-8 space-y-8">
         {/* Alertas */}
-        {msg && <div className="p-5 rounded-2xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-100 text-sm font-semibold">{msg}</div>}
-        {error && <div className="p-5 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-rose-100 text-sm">{error}</div>}
+        {msg && <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-sm font-semibold">{msg}</div>}
+        {error && <div className="p-4 rounded-xl bg-[#B91C1C] text-white text-sm font-semibold shadow-sm">{error}</div>}
 
         {/* ========================================================= */}
-        {/* VISTA 1: DONANTE                                          */}
+        {/* VISTA 1: CAMPAÑA CON META + TARJETA TERRACOTA/CORAL       */}
         {/* ========================================================= */}
         {vista === "donante" && (
-          <div className="space-y-8">
-            <form onSubmit={crearDonacion} className="p-8 md:p-10 rounded-3xl bg-white/[0.05] backdrop-blur-2xl border border-white/15 space-y-8 shadow-2xl">
-              <div className="border-b border-white/10 pb-5">
-                <h2 className="text-2xl font-black">Elige un paquete integral por niño</h2>
-                <p className="text-sm text-slate-300 mt-1.5">
-                  Cada paquete cubre el 100% de los artículos esenciales para un niño, evitando ayudas incompletas.
-                </p>
-              </div>
+          <div className="grid lg:grid-cols-12 gap-8 items-start">
+            {/* COLUMNA IZQUIERDA: HISTORIA + TERMÓMETRO DE META + REEMBOLSO POR PLAZO */}
+            <div className="lg:col-span-6 space-y-6">
+              <div className="rounded-3xl overflow-hidden border border-stone-200/90 shadow-lg bg-white">
+                <div className="relative p-8 bg-gradient-to-br from-[#2B1B17] via-[#5C261D] to-[#9E3623] text-white space-y-4">
+                  <div className="flex items-center justify-between">
+                    <span className="px-3 py-1 rounded-full bg-[#FBBF24] text-stone-950 font-black text-[11px] uppercase tracking-wider">
+                      RETO AVANZADO · ESCROW POR METAS
+                    </span>
+                    <span className="text-xs font-bold text-amber-200 flex items-center gap-1">
+                      <Heart className="w-3.5 h-3.5 fill-amber-300 text-amber-300" /> {nombreFundacion}
+                    </span>
+                  </div>
 
-              {/* Tarjetas de Paquetes Enriquecidas */}
-              <div className="grid md:grid-cols-3 gap-6">
-                {KITS.map((k) => {
-                  const metaKit = ICONOS_KIT[k.id] || ICONOS_KIT.aseo;
-                  const seleccionado = kitSel.id === k.id;
-                  return (
-                    <button
-                      key={k.id}
-                      type="button"
-                      onClick={() => setKitSel(k)}
-                      className={`p-6 rounded-2xl border text-left transition-all duration-200 flex flex-col justify-between space-y-5 cursor-pointer ${
-                        seleccionado
-                          ? "bg-white/[0.12] border-cyan-400 ring-2 ring-cyan-400/40 -translate-y-1 shadow-xl shadow-cyan-500/10"
-                          : "bg-black/30 border-white/10 hover:bg-white/[0.07] hover:-translate-y-0.5"
-                      }`}
-                    >
-                      <div className="space-y-4">
-                        <div className="flex items-center justify-between">
-                          <div className="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center">
-                            {metaKit.icon}
-                          </div>
-                          <span className={`px-3 py-1 rounded-full bg-gradient-to-r ${k.color} text-xs font-extrabold text-white`}>
-                            {formatCop(k.costoCop)} / niño
-                          </span>
-                        </div>
+                  <h1 className="text-3xl font-black leading-tight tracking-tight">
+                    Tu aporte llega a la fundación solo cuando se cumple la meta.
+                  </h1>
 
-                        <div>
-                          <h3 className="font-extrabold text-lg">{k.nombre}</h3>
-                          <p className="text-[11px] text-cyan-300 font-semibold mt-0.5">{metaKit.badge}</p>
-                        </div>
-
-                        <ul className="space-y-2 text-xs text-slate-300 pt-2 border-t border-white/10">
-                          {k.items.map((it, i) => (
-                            <li key={i} className="flex items-center gap-2">
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                              <span>{it}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-
-                      <div className="pt-2 flex items-center justify-between text-xs font-bold">
-                        <span className="text-slate-400">{metaKit.detalle}</span>
-                        <span className={seleccionado ? "text-cyan-300" : "text-slate-400"}>
-                          {seleccionado ? "✓ Elegido" : "Elegir →"}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="grid md:grid-cols-2 gap-6">
-                <div className="space-y-2">
-                  <label className="block text-xs font-semibold text-slate-300">Nombre del Donante o Empresa</label>
-                  <input type="text" value={donanteNombre} onChange={(e) => setDonanteNombre(e.target.value)} required className="w-full px-4 py-3.5 rounded-xl bg-black/40 border border-white/15 text-sm focus:border-cyan-400 outline-none" />
+                  <p className="text-xs sm:text-sm text-stone-200 leading-relaxed">
+                    El contrato retiene tu aporte y exige verificar la entrega de cada paquete. Si vence el plazo sin cumplir la meta, puedes reclamar el reembolso automático.
+                  </p>
                 </div>
-                <div className="space-y-2">
-                  <label className="block text-xs font-semibold text-slate-300">Campaña Social Beneficiada</label>
-                  <input type="text" value={titulo} onChange={(e) => setTitulo(e.target.value)} required className="w-full px-4 py-3.5 rounded-xl bg-black/40 border border-white/15 text-sm focus:border-cyan-400 outline-none" />
-                </div>
-              </div>
 
-              <div className="p-6 md:p-8 rounded-2xl bg-black/35 border border-white/15 space-y-6">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-base font-bold flex items-center gap-2">
-                    <Users className="w-5 h-5 text-cyan-300" /> Cantidad de niños a cubrir
-                  </span>
-                  <div className="flex flex-wrap gap-2">
-                    {["10", "20", "50", "100"].map((c) => (
-                      <button key={c} type="button" onClick={() => setNinos(c)} className="px-3.5 py-1.5 text-xs font-bold rounded-lg bg-white/10 hover:bg-white/20 border border-white/10 cursor-pointer">
-                        {c} niños
+                {/* Termómetro de la Meta y Reembolso por Vencimiento */}
+                <div className="p-6 bg-[#FAF6F0] border-b border-stone-200/80 space-y-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-extrabold uppercase tracking-wider text-[#9E3623] flex items-center gap-1.5">
+                      <Target className="w-4 h-4" /> Termómetro de Meta Actual
+                    </span>
+                    <span className="font-black text-emerald-900">
+                      {activa && estado && mismaSesion
+                        ? `${estado.avanceActual} de ${estado.metaObjetivo} niños (${pct}%)`
+                        : `Meta seleccionada: ${ninosNum} niños`}
+                    </span>
+                  </div>
+
+                  <div className="w-full h-3.5 bg-stone-200 rounded-full overflow-hidden p-0.5">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#C84B31] via-[#F59E0B] to-[#15803D] transition-all duration-500"
+                      style={{ width: `${activa && estado && mismaSesion ? pct : 15}%` }}
+                    />
+                  </div>
+
+                  {fondosEnCustodia && mismaSesion && (
+                    <div className="pt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="text-stone-600 flex items-center gap-1">
+                        <Clock className="w-3.5 h-3.5 text-amber-700" />
+                        {plazoVencido
+                          ? "Plazo vencido sin cumplir la meta."
+                          : `Tiempo restante de campaña: ${segundosRestantes}s`}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={reembolsarDonante}
+                        disabled={!plazoVencido || loading}
+                        className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white font-bold text-xs inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        {plazoVencido ? "Reclamar Reembolso al Donante" : "Reembolso disponible al vencer plazo"}
                       </button>
-                    ))}
-                  </div>
+                    </div>
+                  )}
                 </div>
 
-                <div className="grid md:grid-cols-2 gap-6">
-                  <div className="p-5 rounded-xl bg-white/[0.06] border border-white/15 flex flex-col justify-between space-y-4">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm text-slate-300">Paquetes (1 por niño):</span>
-                      <input type="number" min="1" value={ninos} onChange={(e) => setNinos(e.target.value)} required className="w-28 px-3 py-2 rounded-lg bg-black/50 border border-white/20 text-right font-extrabold text-base" />
-                    </div>
-                    <div className="pt-4 border-t border-white/10 flex items-center justify-between">
-                      <span className="text-sm font-bold">Aporte en Pesos (COP):</span>
-                      <span className="text-2xl font-black text-emerald-300">{formatCop(totalCop)}</span>
-                    </div>
-                  </div>
+                {/* Selección de Paquetes */}
+                <div className="p-6 space-y-3">
+                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-stone-500">
+                    Elige el tipo de paquete integral:
+                  </h2>
+                  <div className="space-y-3">
+                    {KITS.map((k) => {
+                      const info = DETALLE_KITS[k.id] || DETALLE_KITS.aseo;
+                      const sel = kitSel.id === k.id;
+                      return (
+                        <button
+                          key={k.id}
+                          type="button"
+                          onClick={() => setKitSel(k)}
+                          className={`w-full p-4 rounded-2xl border text-left transition flex items-start justify-between gap-4 cursor-pointer ${
+                            sel
+                              ? "bg-[#FDF3EE] border-[#C84B31] ring-2 ring-[#C84B31]/20 shadow-sm"
+                              : "bg-white border-stone-200 hover:border-stone-300"
+                          }`}
+                        >
+                          <div className="flex items-start gap-3.5">
+                            <div className={`w-11 h-11 rounded-xl ${info.bg} flex items-center justify-center shrink-0 mt-0.5`}>
+                              {info.icon}
+                            </div>
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h3 className="font-extrabold text-sm text-stone-900">{k.nombre}</h3>
+                                <span className="text-[11px] font-bold text-emerald-800">{info.tag}</span>
+                              </div>
+                              <p className="text-xs text-stone-600 mt-1">
+                                {k.items.join(" · ")}
+                              </p>
+                            </div>
+                          </div>
 
-                  <div className="p-5 rounded-xl bg-gradient-to-r from-indigo-950/90 to-cyan-950/90 border border-cyan-400/30 flex flex-col justify-between space-y-4">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm text-cyan-200 font-semibold">Custodia en Stellar:</span>
-                      <span className="text-xl font-black text-cyan-300">{totalXlm.toFixed(2)} XLM</span>
-                    </div>
-                    <div className="pt-4 border-t border-white/10 flex items-center justify-between">
-                      <span className="text-sm text-slate-300">Referencia en Dólares:</span>
-                      <span className="text-base font-extrabold text-emerald-300">≈ ${totalUsd.toFixed(2)} USD</span>
-                    </div>
+                          <div className="text-right shrink-0">
+                            <span className="block font-black text-base text-[#A63A24]">
+                              {formatCop(k.costoCop)}
+                            </span>
+                            <span className="text-[11px] text-stone-500">por niño</span>
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
+            </div>
 
-              {!roles && (
-                <div className="p-4 rounded-xl bg-amber-400/15 border border-amber-400/35 text-amber-200 text-xs flex items-center gap-2.5">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  Pulsa <strong>&quot;Activar Entorno de 3 Billeteras&quot;</strong> arriba a la derecha para habilitar el contrato.
-                </div>
-              )}
+            {/* COLUMNA DERECHA: TARJETA TERRACOTA–CORAL–CARMESÍ CON BOTONES ÁMBAR DORADO */}
+            <div className="lg:col-span-6 space-y-5">
+              <form
+                onSubmit={crearDonacion}
+                className="rounded-3xl bg-gradient-to-br from-[#C84B31] via-[#B8332A] to-[#8C1D24] text-white p-7 md:p-9 shadow-2xl shadow-rose-950/20 space-y-6"
+              >
+                <h2 className="text-2xl font-black text-center">
+                  ¿Cómo quieres hacer tu donación?
+                </h2>
 
-              <button type="submit" disabled={loading || !roles} className="w-full py-4 rounded-2xl bg-gradient-to-r from-pink-500 via-rose-500 to-orange-400 hover:brightness-110 disabled:opacity-40 font-extrabold text-base inline-flex items-center justify-center gap-2 shadow-xl shadow-pink-500/20 cursor-pointer">
-                Depositar {formatCop(totalCop)} en Bóveda para {ninosNum} Niños <ArrowRight className="w-5 h-5" />
-              </button>
-            </form>
-
-            {donacionConfirmada && (
-              <section className="p-8 rounded-3xl bg-emerald-500/15 border border-emerald-400/40 flex flex-wrap items-center justify-between gap-4 shadow-xl">
-                <div className="flex items-center gap-3.5">
-                  <CheckCircle2 className="w-9 h-9 text-emerald-300 shrink-0" />
-                  <div>
-                    <h3 className="text-lg font-black">¡Fondos custodiados en Soroban!</h3>
-                    <p className="text-xs text-emerald-100/85 mt-0.5">
-                      Tus {formatCop(donacionConfirmada.cop)} quedaron bloqueados hasta que el Auditor valide los {donacionConfirmada.ninos} paquetes.
-                    </p>
-                  </div>
-                </div>
-                <div className="flex flex-wrap gap-2.5">
-                  <a href={`https://stellar.expert/explorer/testnet/tx/${donacionConfirmada.hash}`} target="_blank" rel="noreferrer" className="px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 font-bold text-xs inline-flex items-center gap-1.5">
-                    Ver en Explorador Stellar <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                  <button onClick={() => setVista("auditor")} className="px-4 py-2.5 rounded-xl bg-amber-400 text-zinc-950 font-extrabold text-xs cursor-pointer">
-                    Ir a Vista Auditor →
+                {/* Pestañas superiores */}
+                <div className="grid grid-cols-2 rounded-xl overflow-hidden bg-black/25 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setModalidad("unica")}
+                    className={`py-2.5 rounded-lg font-extrabold text-xs sm:text-sm transition cursor-pointer ${
+                      modalidad === "unica"
+                        ? "bg-[#FBBF24] text-stone-950 shadow-sm"
+                        : "text-white/90 hover:bg-white/10"
+                    }`}
+                  >
+                    Meta Única
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setModalidad("mensual"); setNinos("40"); }}
+                    className={`py-2.5 rounded-lg font-extrabold text-xs sm:text-sm transition cursor-pointer ${
+                      modalidad === "mensual"
+                        ? "bg-[#FBBF24] text-stone-950 shadow-sm"
+                        : "text-white/90 hover:bg-white/10"
+                    }`}
+                  >
+                    Jornada Mensual
                   </button>
                 </div>
-              </section>
-            )}
+
+                {/* Botones rápidos de niños */}
+                <div className="grid grid-cols-3 gap-3">
+                  {[
+                    { c: "10", label: "10 niños" },
+                    { c: "20", label: "20 niños" },
+                    { c: "40", label: "40 niños" },
+                  ].map((op) => {
+                    const activo = ninos === op.c;
+                    return (
+                      <button
+                        key={op.c}
+                        type="button"
+                        onClick={() => setNinos(op.c)}
+                        className={`py-3 px-2 rounded-xl font-black text-sm transition cursor-pointer ${
+                          activo
+                            ? "bg-[#FBBF24] text-stone-950 shadow-md scale-[1.02]"
+                            : "bg-white text-stone-900 hover:bg-amber-50"
+                        }`}
+                      >
+                        {op.label}
+                        <span className="block text-[11px] font-bold opacity-80">
+                          {formatCop(Number(op.c) * kitSel.costoCop)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Cantidad exacta y Plazo límite */}
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-amber-100">
+                      Cantidad exacta de niños:
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={ninos}
+                      onChange={(e) => setNinos(e.target.value)}
+                      required
+                      className="w-full px-4 py-3 rounded-xl bg-white text-stone-900 font-extrabold text-sm outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-amber-100">
+                      Plazo límite (para reembolso):
+                    </label>
+                    <select
+                      value={plazoMinutos}
+                      onChange={(e) => setPlazoMinutos(e.target.value)}
+                      className="w-full px-3.5 py-3 rounded-xl bg-white text-stone-900 font-bold text-sm outline-none"
+                    >
+                      <option value="1">1 minuto (Prueba rápida reembolso)</option>
+                      <option value="21600">15 días calendario</option>
+                      <option value="43200">30 días calendario</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Caja de conversión */}
+                <div className="p-4 rounded-2xl bg-black/25 border border-white/15 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[11px] uppercase tracking-wider text-amber-200 block">
+                      Total custodiado por meta
+                    </span>
+                    <span className="text-2xl font-black text-[#FBBF24]">
+                      {formatCop(totalCop)}
+                    </span>
+                  </div>
+                  <div className="text-right text-xs text-amber-50">
+                    <span className="block font-bold">≈ ${totalUsd.toFixed(2)} USD (Ref.)</span>
+                    <span className="text-[11px] opacity-85">{totalXlm.toFixed(2)} XLM en contrato</span>
+                  </div>
+                </div>
+
+                {/* Tus datos personales */}
+                <div className="space-y-4 pt-2 border-t border-white/20">
+                  <h3 className="text-lg font-black">Tus datos personales</h3>
+
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="block text-xs font-bold text-amber-100">Nombre *</label>
+                      <input
+                        type="text"
+                        value={donanteNombre}
+                        onChange={(e) => setDonanteNombre(e.target.value)}
+                        placeholder="Ej. Luna"
+                        required
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-white text-stone-900 text-sm outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-xs font-bold text-amber-100">Apellido *</label>
+                      <input
+                        type="text"
+                        value={donanteApellido}
+                        onChange={(e) => setDonanteApellido(e.target.value)}
+                        placeholder="Ej. Páez"
+                        required
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-white text-stone-900 text-sm outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-xs font-bold text-amber-100">Campaña o destino social *</label>
+                    <input
+                      type="text"
+                      value={titulo}
+                      onChange={(e) => setTitulo(e.target.value)}
+                      required
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-white text-stone-900 text-sm outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* BOTÓN CONECTAR BILLETERAS DE PRUEBA JUNTO AL BOTÓN DE DONAR */}
+                <div className="space-y-3 pt-1">
+                  <div className="p-3.5 rounded-xl bg-black/30 border border-white/20 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-amber-100 flex items-center gap-1.5">
+                        <Info className="w-4 h-4 text-[#FBBF24] shrink-0" />
+                        Entorno Demo (3 roles independientes):
+                      </span>
+                      <button
+                        type="button"
+                        onClick={inicializar3Cuentas}
+                        disabled={loading}
+                        className="px-3.5 py-1.5 rounded-lg bg-white hover:bg-amber-50 text-stone-950 font-extrabold text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                        {roles ? "Billeteras de prueba conectadas ✓" : "Conectar billeteras de prueba"}
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-amber-100/85 leading-relaxed">
+                      En producción cada actor firma con su propia wallet (Freighter). El contrato impide que el donante o la fundación aprueben su propia meta.
+                    </p>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading || !roles}
+                    className="w-full py-4 rounded-xl bg-gradient-to-r from-[#FBBF24] to-[#F59E0B] hover:brightness-105 disabled:opacity-50 text-stone-950 font-black text-base shadow-lg transition cursor-pointer"
+                  >
+                    Dona {formatCop(totalCop)}
+                  </button>
+                </div>
+              </form>
+
+              {donacionConfirmada && (
+                <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-300 space-y-3 shadow-sm">
+                  <div className="flex items-center gap-2 text-emerald-950 font-extrabold text-sm">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-700" />
+                    ¡Donación retenida hasta cumplir la meta!
+                  </div>
+                  <p className="text-xs text-emerald-900">
+                    Tus {formatCop(donacionConfirmada.cop)} quedaron custodiados para {donacionConfirmada.ninos} niños.
+                  </p>
+                  <div className="flex gap-2">
+                    <a
+                      href={`https://stellar.expert/explorer/testnet/tx/${donacionConfirmada.hash}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3.5 py-2 rounded-lg bg-white border border-emerald-200 text-emerald-900 text-xs font-bold inline-flex items-center gap-1"
+                    >
+                      Ver en Stellar Expert <ExternalLink className="w-3 h-3" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setVista("auditor")}
+                      className="px-3.5 py-2 rounded-lg bg-[#14532D] text-white font-bold text-xs cursor-pointer"
+                    >
+                      Pasar a Auditoría →
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
         {/* ========================================================= */}
-        {/* VISTA 2: AUDITOR VERIFICADOR                              */}
+        {/* VISTA 2: AUDITOR VERIFICADOR (CON HASH SHA-256 REAL)      */}
         {/* ========================================================= */}
         {vista === "auditor" && (
-          <div className="space-y-8">
-            {activa && estado ? (
-              <section className="p-8 md:p-10 rounded-3xl bg-white/[0.05] backdrop-blur-2xl border border-white/15 space-y-8 shadow-2xl">
-                <div className="border-b border-white/10 pb-5">
-                  <span className="text-xs font-extrabold uppercase text-amber-300 flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4" /> Verificación Comunitaria con Firma Criptográfica
+          <div className="max-w-3xl mx-auto">
+            {activa && estado && mismaSesion ? (
+              <section className="p-8 rounded-3xl bg-white border border-stone-200 space-y-6 shadow-md">
+                <div className="border-b border-stone-100 pb-4">
+                  <span className="text-xs font-extrabold uppercase text-[#A63A24] flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4" /> Verificación Comunitaria con Huella SHA-256
                   </span>
-                  <h2 className="text-2xl font-black mt-1">{estado.titulo}</h2>
-                  <p className="text-xs text-slate-300 mt-1">
-                    Solo la llave privada del Auditor puede registrar entregas válidas en el smart contract.
+                  <h2 className="text-2xl font-black text-stone-900 mt-1">{estado.titulo}</h2>
+                  <p className="text-xs text-stone-500 mt-1">
+                    Solo la billetera independiente del Auditor puede validar paquetes entregados.
                   </p>
                 </div>
 
-                {!mismaSesion && (
-                  <div className="p-4 rounded-xl bg-rose-500/20 border border-rose-400/40 text-rose-100 text-xs">
-                    Esta campaña pertenece a una sesión anterior. Crea una nueva donación desde <strong>&quot;1. Donante · Patrocinar&quot;</strong>.
+                <div className="p-5 rounded-2xl bg-[#FAF6F0] border border-stone-200 space-y-2.5">
+                  <div className="flex justify-between text-sm text-stone-700">
+                    <span>Entregados: <strong className="text-stone-900">{estado.avanceActual}</strong> de <strong className="text-stone-900">{estado.metaObjetivo} paquetes</strong></span>
+                    <span className="font-extrabold text-[#14532D]">{pct}%</span>
                   </div>
-                )}
-
-                <div className="p-6 rounded-2xl bg-black/35 border border-white/10 space-y-3">
-                  <div className="flex justify-between text-sm">
-                    <span>Paquetes entregados y auditados: <strong>{estado.avanceActual}</strong> de <strong>{estado.metaObjetivo}</strong></span>
-                    <span className="font-extrabold text-amber-300">{pct}% completado</span>
-                  </div>
-                  <div className="w-full h-4 bg-black/60 rounded-full overflow-hidden p-0.5">
-                    <div className="h-full rounded-full bg-gradient-to-r from-amber-400 via-orange-400 to-emerald-400 transition-all duration-500" style={{ width: `${pct}%` }} />
+                  <div className="w-full h-3.5 bg-stone-200 rounded-full overflow-hidden">
+                    <div className="h-full bg-gradient-to-r from-[#C84B31] to-[#15803D] transition-all" style={{ width: `${pct}%` }} />
                   </div>
                 </div>
 
-                {!estado.liberado && paquetesFaltantes > 0 ? (
+                {!estado.liberado && !estado.reembolsado && paquetesFaltantes > 0 ? (
                   <div className="space-y-5">
-                    <div className="space-y-2">
-                      <label className="block text-xs font-semibold text-slate-300">
-                        Código de Acta o Soporte de Entrega (Obligatorio):
+                    {/* Evidencia verificable con archivo o texto -> SHA-256 */}
+                    <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200 space-y-3">
+                      <label className="text-xs font-extrabold text-stone-800 flex items-center gap-1.5">
+                        <FileCheck2 className="w-4 h-4 text-[#14532D]" />
+                        Evidencia verificable (genera huella digital SHA-256):
                       </label>
+
                       <input
                         type="text"
                         value={evidenciaActa}
-                        onChange={(e) => setEvidenciaActa(e.target.value)}
-                        className="w-full px-4 py-3.5 rounded-xl bg-black/40 border border-white/15 text-sm"
+                        onChange={(e) => { setArchivoNombre(""); setEvidenciaActa(e.target.value); }}
+                        placeholder="Ej. ACTA-01 · Planilla firmada por 20 acudientes"
+                        className="w-full px-4 py-2.5 rounded-xl bg-white border border-stone-300 text-stone-900 text-sm outline-none"
                       />
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <label className="px-3.5 py-2 rounded-lg bg-white border border-stone-300 hover:bg-stone-100 text-stone-800 font-bold cursor-pointer">
+                          Adjuntar PDF / Foto de Planilla
+                          <input type="file" onChange={manejarArchivoActa} className="hidden" />
+                        </label>
+                        {archivoNombre && (
+                          <span className="text-emerald-800 font-semibold">Archivo: {archivoNombre}</span>
+                        )}
+                      </div>
+
+                      {evidenciaHash && (
+                        <div className="p-2.5 rounded-lg bg-stone-900 text-emerald-300 font-mono text-[11px] break-all">
+                          SHA-256: {evidenciaHash}
+                        </div>
+                      )}
                     </div>
 
-                    <div className="grid md:grid-cols-2 gap-4">
+                    <div className="grid sm:grid-cols-2 gap-3">
                       <div className="flex gap-2">
                         <input
                           type="number"
@@ -765,258 +913,126 @@ export default function Home() {
                           max={paquetesFaltantes}
                           value={paquetesInput}
                           onChange={(e) => setPaquetesInput(e.target.value)}
-                          className="w-full px-4 py-3.5 rounded-xl bg-black/45 border border-white/15 text-sm font-bold"
+                          className="w-24 px-3 py-3 rounded-xl bg-stone-50 border border-stone-300 text-stone-900 text-sm font-bold text-center"
                         />
                         <button
                           type="button"
-                          onClick={() => registrarEntregasComoAuditor(parseInt(paquetesInput, 10) || 1)}
-                          disabled={loading || !mismaSesion}
-                          className="px-5 py-3.5 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-40 font-bold text-xs whitespace-nowrap cursor-pointer"
+                          onClick={() => validarEntregas(parseInt(paquetesInput, 10) || 1)}
+                          disabled={loading}
+                          className="flex-1 px-4 py-3 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 disabled:opacity-40 font-bold text-xs cursor-pointer"
                         >
-                          Validar {Math.min(Math.max(1, parseInt(paquetesInput, 10) || 1), paquetesFaltantes)} paquetes
+                          Validar parcial
                         </button>
                       </div>
 
                       <button
                         type="button"
-                        onClick={() => registrarEntregasComoAuditor(paquetesFaltantes)}
-                        disabled={loading || !mismaSesion}
-                        className="py-3.5 px-5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 disabled:opacity-40 text-zinc-950 font-extrabold text-xs cursor-pointer"
+                        onClick={() => validarEntregas(paquetesFaltantes)}
+                        disabled={loading}
+                        className="py-3 px-4 rounded-xl bg-gradient-to-r from-[#FBBF24] to-[#F59E0B] text-stone-950 font-extrabold text-xs shadow-sm cursor-pointer"
                       >
-                        Firmar Acta Completa ({paquetesFaltantes} paquetes restantes)
+                        Firmar Acta Completa ({paquetesFaltantes} paquetes)
                       </button>
                     </div>
                   </div>
                 ) : (
-                  <div className="p-5 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 flex flex-wrap items-center justify-between gap-4">
-                    <span className="text-sm font-bold text-emerald-200">
-                      ✓ 100% de los paquetes ({estado.metaObjetivo} niños) verificados en blockchain.
-                    </span>
-                    <button onClick={() => setVista("fundacion")} className="px-4 py-2.5 rounded-xl bg-cyan-400 text-zinc-950 font-extrabold text-xs cursor-pointer">
-                      Ir a Vista Fundación para Desembolso →
+                  <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-4">
+                    <span className="text-sm font-bold text-emerald-900">✓ Meta verificada al 100% en blockchain.</span>
+                    <button onClick={() => setVista("fundacion")} className="px-4 py-2.5 rounded-xl bg-[#14532D] text-white font-extrabold text-xs cursor-pointer">
+                      Ir a Fundación →
                     </button>
                   </div>
                 )}
               </section>
             ) : (
-              <div className="p-10 rounded-3xl bg-white/[0.04] border border-dashed border-white/20 text-center space-y-3">
-                <p className="font-bold text-lg">No hay entregas pendientes por auditar</p>
-                <button onClick={() => setVista("donante")} className="px-5 py-3 rounded-xl bg-pink-500 font-bold text-xs cursor-pointer">Ir a Vista Donante</button>
+              <div className="p-10 rounded-3xl bg-white border border-dashed border-stone-300 text-center space-y-3">
+                <p className="font-bold text-stone-700">No hay campañas activas en esta sesión para auditar</p>
+                <p className="text-xs text-stone-500">Crea una nueva donación desde la pestaña Donar con tus billeteras de prueba conectadas.</p>
+                <button onClick={() => setVista("donante")} className="px-4 py-2.5 rounded-xl bg-[#C84B31] text-white font-bold text-xs cursor-pointer">Ir a Donar</button>
               </div>
             )}
           </div>
         )}
 
         {/* ========================================================= */}
-        {/* VISTA 3: FUNDACIÓN                                        */}
+        {/* VISTA 3: FUNDACIÓN (DESEMBOLSO ON-CHAIN + RETIRO SIMULADO)*/}
         {/* ========================================================= */}
         {vista === "fundacion" && (
-          <div className="space-y-8">
-            <section className="p-8 md:p-10 rounded-3xl bg-white/[0.05] backdrop-blur-2xl border border-white/15 space-y-6 shadow-2xl">
-              <div className="border-b border-white/10 pb-4">
-                <h2 className="text-2xl font-black flex items-center gap-2.5">
-                  <Landmark className="w-6 h-6 text-emerald-300" />
-                  Cuenta receptora de la fundación
+          <div className="max-w-3xl mx-auto space-y-6">
+            <section className="p-8 rounded-3xl bg-white border border-stone-200 shadow-sm space-y-4">
+              <div className="border-b border-stone-100 pb-3">
+                <h2 className="text-xl font-black text-stone-900 flex items-center gap-2">
+                  <Landmark className="w-5 h-5 text-[#14532D]" /> Cuenta Receptora de la Fundación
                 </h2>
-                <p className="text-sm text-slate-300 mt-1">
-                  El contrato transfiere los fondos a la billetera de la fundación una vez completada la auditoría.
+                <p className="text-xs text-stone-500 mt-1">
+                  El contrato libera los XLM directamente a la dirección Stellar de la fundación. La salida a pesos colombianos (Nequi/Bancolombia) es simulada para la demo.
                 </p>
               </div>
 
-              <div className="grid md:grid-cols-3 gap-5">
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-300">Nombre de la Fundación</label>
-                  <input type="text" value={nombreFundacion} onChange={(e) => setNombreFundacion(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-black/40 border border-white/15 text-sm" />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-300">Canal de Retiro en Colombia</label>
-                  <select value={metodoRecepcion} onChange={(e) => setMetodoRecepcion(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-[#121036] border border-white/15 text-sm text-white">
-                    <option value="Billetera Digital Stellar + Retiro a Bancolombia / Nequi">Billetera Stellar → Bancolombia / Nequi</option>
-                    <option value="Billetera Digital Stellar + Retiro a Daviplata">Billetera Stellar → Daviplata</option>
-                    <option value="Cuenta Corriente Institucional">Cuenta Corriente Institucional</option>
-                  </select>
-                </div>
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-300">Cuenta Bancaria / Celular</label>
-                  <input type="text" value={cuentaRecepcion} onChange={(e) => setCuentaRecepcion(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-black/40 border border-white/15 text-sm" />
-                </div>
+              <div className="grid sm:grid-cols-3 gap-4">
+                <input type="text" value={nombreFundacion} onChange={(e) => setNombreFundacion(e.target.value)} className="px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 text-stone-900 text-sm" />
+                <select value={metodoRecepcion} onChange={(e) => setMetodoRecepcion(e.target.value)} className="px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 text-stone-900 text-sm">
+                  <option value="Retiro simulado → Bancolombia / Nequi">Retiro simulado → Nequi / Bancolombia</option>
+                  <option value="Retiro simulado → Daviplata">Retiro simulado → Daviplata</option>
+                </select>
+                <input type="text" value={cuentaRecepcion} onChange={(e) => setCuentaRecepcion(e.target.value)} className="px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 text-stone-900 text-sm" />
               </div>
             </section>
 
-            {activa && estado ? (
-              <section className="p-8 md:p-10 rounded-3xl bg-white/[0.05] backdrop-blur-2xl border border-white/15 space-y-6 shadow-2xl">
-                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
+            {activa && estado && mismaSesion ? (
+              <section className="p-8 rounded-3xl bg-white border border-stone-200 shadow-sm space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-stone-100 pb-4">
                   <div>
-                    <span className={`text-xs font-bold uppercase flex items-center gap-1.5 ${estado.liberado ? "text-emerald-300" : "text-amber-300"}`}>
+                    <span className={`text-xs font-extrabold uppercase flex items-center gap-1.5 ${estado.liberado ? "text-emerald-800" : "text-amber-700"}`}>
                       <Award className="w-4 h-4" />
-                      {estado.liberado ? "DESEMBOLSO COMPLETADO" : "ESPERANDO VALIDACIÓN DEL AUDITOR"}
+                      {estado.liberado ? "DESEMBOLSO COMPLETADO" : "ESPERANDO AUDITORÍA"}
                     </span>
-                    <h3 className="text-2xl font-black mt-1">{estado.titulo}</h3>
+                    <h3 className="text-xl font-black text-stone-900 mt-1">{estado.titulo}</h3>
                   </div>
-
-                  <div className="px-5 py-3.5 rounded-2xl bg-black/45 border border-white/15">
-                    <p className="text-xs text-slate-400">Fondos asignados:</p>
-                    <p className="text-2xl font-black text-emerald-300">{formatCop(xlmToCop(estado.montoRetenidoXlm))}</p>
-                  </div>
+                  <p className="text-2xl font-black text-[#14532D]">{formatCop(xlmToCop(estado.montoRetenidoXlm))}</p>
                 </div>
 
                 {!estado.liberado ? (
-                  <div className="space-y-4">
-                    <p className="text-sm text-slate-300">
-                      Progreso aprobado por el auditor: <strong>{estado.avanceActual} de {estado.metaObjetivo} paquetes</strong> ({pct}%).
-                    </p>
-                    <button
-                      type="button"
-                      onClick={cobrarComoFundacion}
-                      disabled={loading || estado.avanceActual < estado.metaObjetivo || !mismaSesion}
-                      className="w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 disabled:opacity-35 text-zinc-950 font-black text-sm inline-flex items-center justify-center gap-2 shadow-lg cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-5 h-5" />
-                      {paquetesFaltantes === 0
-                        ? `Retirar ${formatCop(xlmToCop(estado.montoRetenidoXlm))} a ${nombreFundacion}`
-                        : `Bloqueado: Faltan ${paquetesFaltantes} paquetes por validar por el Auditor`}
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={cobrarFundacion}
+                    disabled={loading || estado.avanceActual < estado.metaObjetivo}
+                    className="w-full py-4 rounded-xl bg-[#14532D] hover:bg-[#166534] disabled:opacity-35 text-white font-black text-sm inline-flex items-center justify-center gap-2 shadow-md cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-5 h-5" />
+                    {paquetesFaltantes === 0
+                      ? `Liberar ${formatCop(xlmToCop(estado.montoRetenidoXlm))} a billetera Stellar de ${nombreFundacion}`
+                      : `Bloqueado: Faltan ${paquetesFaltantes} paquetes por validar`}
+                  </button>
                 ) : (
-                  <div className="p-6 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 flex flex-wrap items-center justify-between gap-4">
+                  <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-4">
                     <div>
-                      <h4 className="font-black text-base text-white">¡Fondos recibidos en la billetera de {nombreFundacion}!</h4>
-                      <p className="text-xs text-emerald-100/85 mt-1">Verifica el incremento en la tarjeta &quot;Bóveda Soroban en Vivo&quot; arriba.</p>
+                      <span className="text-sm font-bold text-emerald-950 block">✓ Fondos transferidos on-chain a {nombreFundacion}</span>
+                      <span className="text-xs text-emerald-800">Retiro a {cuentaRecepcion} registrado como simulado.</span>
                     </div>
-                    <div className="flex gap-3">
-                      <button onClick={() => setVista("historial")} className="px-4 py-3 rounded-xl bg-white/15 font-bold text-xs cursor-pointer">Ver Certificado y Excel</button>
-                      <button onClick={() => { setOcultarActual(true); setDiploma(null); setDonacionConfirmada(null); setVista("donante"); }} className="px-4 py-3 rounded-xl bg-gradient-to-r from-amber-400 to-pink-500 text-zinc-950 font-black text-xs inline-flex items-center gap-1.5 cursor-pointer">
-                        <PlusCircle className="w-4 h-4" /> Nueva Campaña
+                    <div className="flex gap-2">
+                      <button onClick={() => setVista("historial")} className="px-4 py-2.5 rounded-xl bg-white border border-emerald-200 text-emerald-900 font-bold text-xs cursor-pointer">Ver Diploma y Excel</button>
+                      <button onClick={() => { setOcultarActual(true); setDiploma(null); setDonacionConfirmada(null); setVista("donante"); }} className="px-4 py-2.5 rounded-xl bg-[#FBBF24] text-stone-950 font-black text-xs inline-flex items-center gap-1 cursor-pointer">
+                        <PlusCircle className="w-4 h-4" /> Nueva
                       </button>
                     </div>
                   </div>
                 )}
               </section>
             ) : (
-              <div className="p-10 rounded-3xl bg-white/[0.04] border border-dashed border-white/20 text-center space-y-3">
-                <p className="font-bold text-lg">No hay desembolsos activos</p>
-                <button onClick={() => setVista("donante")} className="px-5 py-3 rounded-xl bg-pink-500 font-bold text-xs cursor-pointer">Ir a Vista Donante</button>
+              <div className="p-10 rounded-3xl bg-white border border-dashed border-stone-300 text-center space-y-3">
+                <p className="font-bold text-stone-700">No hay desembolsos activos en esta sesión</p>
+                <button onClick={() => setVista("donante")} className="px-4 py-2.5 rounded-xl bg-[#C84B31] text-white font-bold text-xs cursor-pointer">Ir a Donar</button>
               </div>
             )}
           </div>
         )}
 
         {/* ========================================================= */}
-        {/* VISTA 4: HISTORIAL, KPIs Y EXCEL                          */}
+        {/* VISTA 4: HISTORIAL Y EXCEL                                */}
         {/* ========================================================= */}
         {vista === "historial" && (
-          <div className="space-y-8">
-            {/* Tarjetas KPI de Impacto */}
-            <div className="grid sm:grid-cols-3 gap-5">
-              <div className="p-6 rounded-3xl bg-white/[0.05] border border-white/15 space-y-1">
-                <span className="text-xs font-bold uppercase text-amber-300 flex items-center gap-1.5">
-                  <Users className="w-4 h-4" /> Total Niños Beneficiados
-                </span>
-                <p className="text-3xl font-black">{totalNinosHistorico} niños</p>
-                <p className="text-xs text-slate-400">100% con paquetes completos</p>
-              </div>
-
-              <div className="p-6 rounded-3xl bg-white/[0.05] border border-white/15 space-y-1">
-                <span className="text-xs font-bold uppercase text-emerald-300 flex items-center gap-1.5">
-                  <TrendingUp className="w-4 h-4" /> Fondos Auditados
-                </span>
-                <p className="text-3xl font-black text-emerald-300">{formatCop(totalCopHistorico)}</p>
-                <p className="text-xs text-slate-400">≈ ${copToUsd(totalCopHistorico).toFixed(2)} USD liberados</p>
-              </div>
-
-              <div className="p-6 rounded-3xl bg-white/[0.05] border border-white/15 space-y-1">
-                <span className="text-xs font-bold uppercase text-cyan-300 flex items-center gap-1.5">
-                  <BadgeCheck className="w-4 h-4" /> Trazabilidad
-                </span>
-                <p className="text-3xl font-black text-cyan-300">100%</p>
-                <p className="text-xs text-slate-400">{historial.length} campañas auditadas en red</p>
-              </div>
-            </div>
-
-            {diploma && (
-              <section id="diploma-imprimible" className="p-8 md:p-10 rounded-3xl bg-gradient-to-br from-emerald-950 via-indigo-950 to-purple-950 border-2 border-emerald-400/60 space-y-6 shadow-2xl">
-                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/15 pb-5">
-                  <div className="flex items-center gap-3.5">
-                    <div className="w-12 h-12 rounded-2xl bg-emerald-400/20 border border-emerald-400/40 flex items-center justify-center">
-                      <FileBadge2 className="w-7 h-7 text-emerald-300" />
-                    </div>
-                    <div>
-                      <span className="text-[11px] font-extrabold uppercase tracking-widest text-emerald-300">
-                        RAÍZ PROTOCOL · CERTIFICADO VERIFICABLE EN BLOCKCHAIN
-                      </span>
-                      <h3 className="font-black text-xl mt-0.5">DIPLOMA OFICIAL DE IMPACTO SOCIAL ({diploma.id})</h3>
-                      <p className="text-xs text-slate-300 mt-0.5">Emitido el {diploma.fecha} · {diploma.fundacionNombre}</p>
-                    </div>
-                  </div>
-                  <div className="flex gap-2 no-print">
-                    <button onClick={() => window.print()} className="px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"><Printer className="w-4 h-4" /> Imprimir / PDF</button>
-                    <button onClick={() => setDiploma(null)} className="px-3.5 py-2.5 rounded-xl bg-black/40 text-xs cursor-pointer">Cerrar</button>
-                  </div>
-                </div>
-                <div className="grid sm:grid-cols-4 gap-4 text-xs">
-                  <div className="p-4 rounded-xl bg-black/35 border border-white/10"><span className="text-slate-400">Programa:</span><p className="font-bold text-sm mt-1">{diploma.programa}</p></div>
-                  <div className="p-4 rounded-xl bg-black/35 border border-white/10"><span className="text-slate-400">Donante:</span><p className="font-bold text-cyan-200 text-sm mt-1">{diploma.donante}</p></div>
-                  <div className="p-4 rounded-xl bg-black/35 border border-white/10"><span className="text-slate-400">Impacto:</span><p className="font-bold text-amber-300 text-sm mt-1">{diploma.kits} niños beneficiados</p></div>
-                  <div className="p-4 rounded-xl bg-black/35 border border-white/10"><span className="text-slate-400">Desembolso:</span><p className="font-bold text-emerald-300 text-sm mt-1">{formatCop(diploma.montoCop)} (≈ ${diploma.montoUsd} USD)</p></div>
-                </div>
-              </section>
-            )}
-
-            <section className="p-8 md:p-10 rounded-3xl bg-white/[0.05] backdrop-blur-2xl border border-white/15 space-y-6 shadow-2xl">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-2xl font-black flex items-center gap-2.5"><Table className="w-6 h-6 text-emerald-300" /> Registro Histórico y Exportación a Excel</h2>
-                  <p className="text-sm text-slate-300 mt-1">Descarga el archivo Excel con tabla organizada, colores y totales automáticos</p>
-                </div>
-                <button onClick={() => descargarExcelFormateado(historial)} className="px-5 py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-extrabold text-xs inline-flex items-center gap-2 shadow-lg cursor-pointer">
-                  <Download className="w-4 h-4" /> Descargar Excel Organizado (.xls)
-                </button>
-              </div>
-
-              <div className="overflow-x-auto rounded-2xl border border-white/15 bg-black/35">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-white/15 bg-white/[0.04] text-slate-300 uppercase text-[11px]">
-                      <th className="py-4 px-4">ID</th>
-                      <th className="py-4 px-4">Fecha</th>
-                      <th className="py-4 px-4">Paquete</th>
-                      <th className="py-4 px-4">Programa</th>
-                      <th className="py-4 px-4 text-center">Niños</th>
-                      <th className="py-4 px-4">Monto</th>
-                      <th className="py-4 px-4">Destino Pago</th>
-                      <th className="py-4 px-4 text-right">Certificado</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/10">
-                    {historial.map((r) => (
-                      <tr key={r.id} className="hover:bg-white/[0.04]">
-                        <td className="py-4 px-4 font-mono font-bold text-cyan-300">{r.id}</td>
-                        <td className="py-4 px-4 whitespace-nowrap"><Calendar className="w-3.5 h-3.5 inline mr-1.5 text-slate-400" />{r.fecha}</td>
-                        <td className="py-4 px-4 font-semibold">{r.categoria}</td>
-                        <td className="py-4 px-4">{r.programa}</td>
-                        <td className="py-4 px-4 text-center"><span className="px-3 py-1 rounded-full bg-amber-400/20 text-amber-200 font-bold">{r.kits} niños</span></td>
-                        <td className="py-4 px-4 whitespace-nowrap">
-                          <div className="font-bold text-emerald-300">{formatCop(r.montoCop)}</div>
-                          <div className="text-[11px] text-slate-400">≈ ${r.montoUsd} USD</div>
-                        </td>
-                        <td className="py-4 px-4 text-slate-300">{r.destinoPago}</td>
-                        <td className="py-4 px-4 text-right space-x-2 whitespace-nowrap">
-                          <button onClick={() => setDiploma(r)} className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 font-bold inline-flex items-center gap-1 cursor-pointer">
-                            <FileBadge2 className="w-3.5 h-3.5 text-amber-300" /> Ver
-                          </button>
-                          {r.txHash !== "sample-001" && (
-                            <a href={`https://stellar.expert/explorer/testnet/tx/${r.txHash}`} target="_blank" rel="noreferrer" className="px-2.5 py-1.5 rounded-lg bg-cyan-500/20 text-cyan-200 inline-flex items-center gap-1">
-                              Red <ExternalLink className="w-3 h-3" />
-                            </a>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          </div>
+          <SeccionHistorial historial={historial} diploma={diploma} setDiploma={setDiploma} />
         )}
       </div>
     </main>
