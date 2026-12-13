@@ -16,6 +16,7 @@ import {
   RefreshCw,
   ExternalLink,
   Wallet,
+  Sparkles,
 } from "lucide-react";
 
 const CONTRACT_ID =
@@ -41,6 +42,7 @@ interface CampanaEstado {
 
 export default function Home() {
   const [wallet, setWallet] = useState<string>("");
+  const [demoKeypair, setDemoKeypair] = useState<StellarSdk.Keypair | null>(null);
   const [estado, setEstado] = useState<CampanaEstado | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [txHash, setTxHash] = useState<string>("");
@@ -55,12 +57,12 @@ export default function Home() {
 
   const server = new StellarSdk.rpc.Server(RPC_URL);
 
-  const conectarWallet = async () => {
+  const conectarFreighter = async () => {
     setErrorMsg("");
     try {
       const conn = await isConnected();
       if (!conn.isConnected) {
-        setErrorMsg("Instala la extension Freighter y cambiala a Testnet.");
+        setErrorMsg("No se detecto Freighter. Usa el boton 'Wallet Testnet 1-Clic' al lado.");
         return;
       }
       const access = await requestAccess();
@@ -68,11 +70,31 @@ export default function Home() {
         setErrorMsg(access.error);
         return;
       }
+      setDemoKeypair(null);
       setWallet(access.address);
       if (!verificador) setVerificador(access.address);
       if (!fundacion) setFundacion(access.address);
     } catch (e: unknown) {
       setErrorMsg(e instanceof Error ? e.message : "Error conectando wallet");
+    }
+  };
+
+  const crearWalletDemoTestnet = async () => {
+    setLoading(true);
+    setErrorMsg("");
+    try {
+      const kp = StellarSdk.Keypair.random();
+      const pub = kp.publicKey();
+      const res = await fetch(`https://friendbot.stellar.org/?addr=${encodeURIComponent(pub)}`);
+      if (!res.ok) throw new Error("Friendbot no respondio. Intenta de nuevo.");
+      setDemoKeypair(kp);
+      setWallet(pub);
+      setVerificador(pub);
+      setFundacion(pub);
+    } catch (e: unknown) {
+      setErrorMsg(e instanceof Error ? e.message : "Error fondeando cuenta Testnet");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -116,7 +138,7 @@ export default function Home() {
 
   const ejecutarContrato = async (operation: StellarSdk.xdr.Operation) => {
     if (!wallet) {
-      setErrorMsg("Conecta tu wallet Freighter primero.");
+      setErrorMsg("Conecta Freighter o genera una Wallet Testnet 1-Clic primero.");
       return;
     }
     setLoading(true);
@@ -134,18 +156,22 @@ export default function Home() {
         .build();
 
       const preparedTx = await server.prepareTransaction(rawTx);
-      const signed = await signTransaction(preparedTx.toXDR(), {
-        networkPassphrase: NETWORK_PASSPHRASE,
-      });
+      let txToSend: StellarSdk.Transaction;
 
-      if (signed.error) {
-        throw new Error(signed.error);
+      if (demoKeypair) {
+        preparedTx.sign(demoKeypair);
+        txToSend = preparedTx;
+      } else {
+        const signed = await signTransaction(preparedTx.toXDR(), {
+          networkPassphrase: NETWORK_PASSPHRASE,
+        });
+        if (signed.error) throw new Error(signed.error);
+        txToSend = StellarSdk.TransactionBuilder.fromXDR(
+          signed.signedTxXdr,
+          NETWORK_PASSPHRASE
+        ) as StellarSdk.Transaction;
       }
 
-      const txToSend = StellarSdk.TransactionBuilder.fromXDR(
-        signed.signedTxXdr,
-        NETWORK_PASSPHRASE
-      );
       const sendResponse = await server.sendTransaction(txToSend);
 
       if (sendResponse.status === "ERROR") {
@@ -240,15 +266,27 @@ export default function Home() {
             </p>
           </div>
 
-          <button
-            onClick={conectarWallet}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold transition cursor-pointer"
-          >
-            <Wallet className="w-4 h-4" />
-            {wallet
-              ? `${wallet.slice(0, 6)}...${wallet.slice(-6)}`
-              : "Conectar Freighter (Testnet)"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={crearWalletDemoTestnet}
+              disabled={loading}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold text-sm transition cursor-pointer"
+            >
+              <Sparkles className="w-4 h-4" />
+              {demoKeypair
+                ? `Testnet: ${wallet.slice(0, 5)}...${wallet.slice(-5)}`
+                : "Wallet Testnet 1-Clic"}
+            </button>
+            <button
+              onClick={conectarFreighter}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-sm transition cursor-pointer"
+            >
+              <Wallet className="w-4 h-4" />
+              {wallet && !demoKeypair
+                ? `${wallet.slice(0, 6)}...${wallet.slice(-6)}`
+                : "Conectar Freighter"}
+            </button>
+          </div>
         </header>
 
         {errorMsg && (
