@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "RAÍZ · Donaciones Verificables para Fundaciones",
+  title: "Semillas de Amor · Donaciones Verificables en Stellar",
   description: "Compras completas para niños y desembolsos 100% transparentes en Stellar",
 };
 
