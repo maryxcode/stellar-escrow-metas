@@ -399,6 +399,37 @@ export default function Home() {
 
   return (
     <main className="min-h-screen bg-[#FBF9F5] text-stone-900">
+        {/* Franja Trazabilidad 360: Donantes + Fundacion */}
+        <section className="mb-8 rounded-2xl border border-amber-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-sm">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-amber-800">
+              Trazabilidad 360° · Donantes y Fundación conectados en Stellar
+            </span>
+            <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 border border-emerald-200">
+              Escrow inteligente verificado en Testnet
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3 text-sm">
+            <div className="rounded-xl bg-amber-50/70 p-3.5 border border-amber-100">
+              <p className="font-semibold text-stone-900">1. El donante aporta con garantía</p>
+              <p className="mt-1 text-xs text-stone-600 leading-relaxed">
+                Tu dinero queda retenido en el contrato Soroban, nunca en cuentas sueltas. Si vence el plazo sin entrega, recuperas tu aporte.
+              </p>
+            </div>
+            <div className="rounded-xl bg-amber-50/70 p-3.5 border border-amber-100">
+              <p className="font-semibold text-stone-900">2. Auditoría con acta SHA-256</p>
+              <p className="mt-1 text-xs text-stone-600 leading-relaxed">
+                Un verificador valida la entrega real de paquetes a los niños y sella la huella criptográfica del acta en blockchain.
+              </p>
+            </div>
+            <div className="rounded-xl bg-amber-50/70 p-3.5 border border-amber-100">
+              <p className="font-semibold text-stone-900">3. La fundación cobra y rinde cuentas</p>
+              <p className="mt-1 text-xs text-stone-600 leading-relaxed">
+                Solo al cumplirse la meta se liberan los fondos y se genera el certificado verificable para donante y fundación.
+              </p>
+            </div>
+          </div>
+        </section>
       <style>{`
         @media print {
           @page { size: letter; margin: 12mm; }
