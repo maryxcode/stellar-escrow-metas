@@ -82,7 +82,7 @@ export function SeccionHistorial({
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[11px] font-extrabold uppercase tracking-widest text-[#14532D]">
-                    RAÍZ PROTOCOL · CERTIFICADO DE IMPACTO VERIFICABLE
+                    SEMILLAS DE AMOR · CERTIFICADO DE IMPACTO VERIFICABLE
                   </span>
                   {diploma.esEjemplo && (
                     <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-black uppercase">
