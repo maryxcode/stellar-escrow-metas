@@ -496,7 +496,7 @@ export default function Home() {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-black text-xl tracking-tight text-stone-900">RAÍZ</span>
+                <span className="font-black text-xl tracking-tight text-stone-900">Semillas de Amor</span>
                 <span className="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-900/10 text-emerald-900 border border-emerald-800/20">
                   Infancia Colombia
                 </span>
