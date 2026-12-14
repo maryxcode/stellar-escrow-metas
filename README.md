@@ -16,9 +16,9 @@ Contrato inteligente en **Soroban (Stellar Testnet)** que retiene los fondos en 
 
 * **Aplicación Web (Vercel):** https://stellar-escrow-metas-k3k6vc2lp-mary-e259.vercel.app
 * **Dominio Principal (Vercel):** https://stellar-escrow-metas-git-main-mary-e259.vercel.app
-* **Contrato Inteligente (Soroban Testnet):** `PEGA_AQUI_EL_C...`
-* **Explorador On-Chain (Stellar Expert):** https://stellar.expert/explorer/testnet/contract/PEGA_AQUI_EL_C...
-* **Laboratorio Stellar:** https://lab.stellar.org/r/testnet/contract/PEGA_AQUI_EL_C...
+* **Contrato Inteligente (Soroban Testnet):** `CAKFDHHSBLI35ARORLFRH2LMTVHF76KAUOFXJNYDEGBWULGEG3GSXCSV`
+* **Explorador On-Chain (Stellar Expert):** https://stellar.expert/explorer/testnet/contract/CAKFDHHSBLI35ARORLFRH2LMTVHF76KAUOFXJNYDEGBWULGEG3GSXCSV
+* **Laboratorio Stellar:** https://lab.stellar.org/r/testnet/contract/CAKFDHHSBLI35ARORLFRH2LMTVHF76KAUOFXJNYDEGBWULGEG3GSXCSV
 
 ## Arquitectura y Roles Independientes
 
@@ -42,5 +42,5 @@ Contrato inteligente en **Soroban (Stellar Testnet)** que retiene los fondos en 
 cd frontend
 npm install
 cp .env.example .env.local
-# Configurar NEXT_PUBLIC_CONTRACT_ID=PEGA_AQUI_EL_C...
+# Configurar NEXT_PUBLIC_CONTRACT_ID=CAKFDHHSBLI35ARORLFRH2LMTVHF76KAUOFXJNYDEGBWULGEG3GSXCSV
 npm run dev
