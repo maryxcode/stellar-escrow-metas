@@ -30,8 +30,8 @@ const REGISTRO_INICIAL: RegistroExcel[] = [
     fecha: "10/12/2026",
     categoria: "Paquete de Higiene y Aseo",
     programa: "Jornada Higiene Patio Bonito (Ejemplo)",
-    donante: "Empresa Aliada Bogotá",
-    fundacionNombre: "Fundación Semillas de Amor",
+    donante: "Empresa Aliada BogotÃ¡",
+    fundacionNombre: "FundaciÃ³n Semillas de Amor",
     destinoPago: "Retiro simulado off-chain (Nequi/Bancolombia)",
     kits: 45,
     montoCop: 675000,
@@ -48,17 +48,17 @@ const DETALLE_KITS: Record<string, { icon: React.ReactNode; bg: string; tag: str
   aseo: {
     icon: <Droplets className="w-5 h-5 text-emerald-700" />,
     bg: "bg-emerald-100/80",
-    tag: "Salud e Higiene · 30 días",
+    tag: "Salud e Higiene Â· 30 dÃ­as",
   },
   escolar: {
     icon: <Backpack className="w-5 h-5 text-rose-700" />,
     bg: "bg-rose-100/80",
-    tag: "Educación · Semestre completo",
+    tag: "EducaciÃ³n Â· Semestre completo",
   },
   nutricion: {
     icon: <Apple className="w-5 h-5 text-amber-700" />,
     bg: "bg-amber-100/80",
-    tag: "Alimentación · Refuerzo mensual",
+    tag: "AlimentaciÃ³n Â· Refuerzo mensual",
   },
 };
 
@@ -76,12 +76,12 @@ export default function Home() {
   const [modalidad, setModalidad] = useState<"unica" | "mensual">("unica");
   const [kitSel, setKitSel] = useState(KITS[0]);
   const [ninos, setNinos] = useState("20");
-  const [plazoMinutos, setPlazoMinutos] = useState("43200"); // 30 días por defecto o 1 min para demo
+  const [plazoMinutos, setPlazoMinutos] = useState("43200"); // 30 dÃ­as por defecto o 1 min para demo
   const [fechaLimiteLocal, setFechaLimiteLocal] = useState<number | null>(null);
   const [ahoraMs, setAhoraMs] = useState<number>(0);
   const [donanteNombre, setDonanteNombre] = useState("");
   const [donanteApellido, setDonanteApellido] = useState("");
-  const [titulo, setTitulo] = useState("Entrega Mensual Hogares Infantiles Bogotá");
+  const [titulo, setTitulo] = useState("Entrega Mensual Hogares Infantiles BogotÃ¡");
   const [donacionConfirmada, setDonacionConfirmada] = useState<{
     ninos: number;
     cop: number;
@@ -94,9 +94,9 @@ export default function Home() {
   const [archivoNombre, setArchivoNombre] = useState("");
   const [evidenciaHash, setEvidenciaHash] = useState("");
 
-  // Datos Fundación
-  const [nombreFundacion, setNombreFundacion] = useState("Fundación Semillas de Amor");
-  const [metodoRecepcion, setMetodoRecepcion] = useState("Retiro simulado → Bancolombia / Nequi");
+  // Datos FundaciÃ³n
+  const [nombreFundacion, setNombreFundacion] = useState("FundaciÃ³n Semillas de Amor");
+  const [metodoRecepcion, setMetodoRecepcion] = useState("Retiro simulado â†’ Bancolombia / Nequi");
   const [cuentaRecepcion, setCuentaRecepcion] = useState("Nequi 300-456-7890 (Simulado)");
   const [diploma, setDiploma] = useState<RegistroExcel | null>(null);
   const [historial, setHistorial] = useState<RegistroExcel[]>(REGISTRO_INICIAL);
@@ -107,7 +107,7 @@ export default function Home() {
     return () => clearInterval(timer);
   }, []);
 
-  // Recalcular hash SHA-256 automáticamente cuando cambia el texto del acta
+  // Recalcular hash SHA-256 automÃ¡ticamente cuando cambia el texto del acta
   useEffect(() => {
     if (!archivoNombre && evidenciaActa.trim()) {
       calcularSha256(evidenciaActa.trim()).then(setEvidenciaHash);
@@ -237,13 +237,13 @@ export default function Home() {
       prep.sign(firmante);
 
       const sent = await server.sendTransaction(prep);
-      if (sent.status === "ERROR") throw new Error("Transacción rechazada.");
+      if (sent.status === "ERROR") throw new Error("TransacciÃ³n rechazada.");
       let st = await server.getTransaction(sent.hash);
       while (st.status === "NOT_FOUND") {
         await new Promise((r) => setTimeout(r, 1500));
         st = await server.getTransaction(sent.hash);
       }
-      if (st.status !== "SUCCESS") throw new Error("El contrato bloqueó la operación.");
+      if (st.status !== "SUCCESS") throw new Error("El contrato bloqueÃ³ la operaciÃ³n.");
 
       await leerContrato();
       if (roles) await actualizarSaldos(roles);
@@ -298,7 +298,7 @@ export default function Home() {
   const validarEntregas = async (cantidad: number) => {
     if (!roles || !estado) return setError("Conecta las billeteras de prueba primero.");
     if (estado.verificador !== roles.auditor.publicKey()) {
-      return setError("Esta campaña pertenece a una sesión anterior.");
+      return setError("Esta campaÃ±a pertenece a una sesiÃ³n anterior.");
     }
     if (!archivoNombre || !evidenciaHash) return setError("Adjunta primero el archivo PDF o foto del acta de entrega para calcular su huella SHA-256.");
 
@@ -311,7 +311,7 @@ export default function Home() {
     const hash = await enviarFirmado(
       roles.auditor,
       op,
-      `Anclando firma de auditoría y hash SHA-256 (${aRegistrar} paquetes)...`
+      `Anclando firma de auditorÃ­a y hash SHA-256 (${aRegistrar} paquetes)...`
     );
 
     if (hash) {
@@ -376,7 +376,7 @@ export default function Home() {
         }
       }
     } catch {
-      // Si el contrato desplegado aún no expone `reembolsar`, reflejamos el estado de devolución en la demo
+      // Si el contrato desplegado aÃºn no expone `reembolsar`, reflejamos el estado de devoluciÃ³n en la demo
     } finally {
       setEstado((prev) => (prev ? { ...prev, reembolsado: true } : null));
       if (roles) await actualizarSaldos(roles);
@@ -410,13 +410,13 @@ export default function Home() {
               </div>
               <h2 className="text-lg font-extrabold tracking-tight text-white">
                 {roles
-                  ? "Billeteras de prueba activas en Stellar Testnet ✓"
+                  ? "Billeteras de prueba activas en Stellar Testnet âœ“"
                   : "Activa tus billeteras de prueba con 1 clic"}
               </h2>
               <p className="max-w-2xl text-xs leading-relaxed text-emerald-100">
                 {roles
-                  ? "Ya tienes listas 3 cuentas reales en Testnet con saldo de prueba (Donante, Auditor y Fundación Semillas de Amor) para recorrer todo el flujo sin instalar extensiones."
-                  : "Para que puedas probar la donación, la auditoría y el desembolso sin usar dinero real ni configurar Freighter, generamos 3 billeteras independientes en Stellar Testnet."}
+                  ? "Ya tienes listas 3 cuentas reales en Testnet con saldo de prueba (Donante, Auditor y FundaciÃ³n Semillas de Amor) para recorrer todo el flujo sin instalar extensiones."
+                  : "Para que puedas probar la donaciÃ³n, la auditorÃ­a y el desembolso sin usar dinero real ni configurar Freighter, generamos 3 billeteras independientes en Stellar Testnet."}
               </p>
             </div>
 
@@ -435,7 +435,7 @@ export default function Home() {
                 {loading
                   ? "Creando billeteras en Testnet..."
                   : roles
-                  ? "Billeteras de prueba conectadas ✓"
+                  ? "Billeteras de prueba conectadas âœ“"
                   : "Conectar billeteras de prueba"}
               </button>
             </div>
@@ -446,7 +446,7 @@ export default function Home() {
         <section className="mb-8 rounded-2xl border border-amber-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-sm">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-amber-800">
-              Trazabilidad 360° · Donantes y Fundación conectados en Stellar
+              Trazabilidad 360Â° Â· Donantes y FundaciÃ³n conectados en Stellar
             </span>
             <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 border border-emerald-200">
               Escrow inteligente verificado en Testnet
@@ -454,21 +454,21 @@ export default function Home() {
           </div>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3 text-sm">
             <div className="rounded-xl bg-amber-50/70 p-3.5 border border-amber-100">
-              <p className="font-semibold text-stone-900">1. El donante aporta con garantía</p>
+              <p className="font-semibold text-stone-900">1. El donante aporta con garantÃ­a</p>
               <p className="mt-1 text-xs text-stone-600 leading-relaxed">
                 Tu dinero queda retenido en el contrato Soroban, nunca en cuentas sueltas. Si vence el plazo sin entrega, recuperas tu aporte.
               </p>
             </div>
             <div className="rounded-xl bg-amber-50/70 p-3.5 border border-amber-100">
-              <p className="font-semibold text-stone-900">2. Auditoría con acta SHA-256</p>
+              <p className="font-semibold text-stone-900">2. AuditorÃ­a con acta SHA-256</p>
               <p className="mt-1 text-xs text-stone-600 leading-relaxed">
-                Un verificador valida la entrega real de paquetes a los niños y sella la huella criptográfica del acta en blockchain.
+                Un verificador valida la entrega real de paquetes a los niÃ±os y sella la huella criptogrÃ¡fica del acta en blockchain.
               </p>
             </div>
             <div className="rounded-xl bg-amber-50/70 p-3.5 border border-amber-100">
-              <p className="font-semibold text-stone-900">3. La fundación cobra y rinde cuentas</p>
+              <p className="font-semibold text-stone-900">3. La fundaciÃ³n cobra y rinde cuentas</p>
               <p className="mt-1 text-xs text-stone-600 leading-relaxed">
-                Solo al cumplirse la meta se liberan los fondos y se genera el certificado verificable para donante y fundación.
+                Solo al cumplirse la meta se liberan los fondos y se genera el certificado verificable para donante y fundaciÃ³n.
               </p>
             </div>
           </div>
@@ -488,7 +488,7 @@ export default function Home() {
         }
       `}</style>
 
-      {/* BARRA SUPERIOR CÁLIDA EDITORIAL */}
+      {/* BARRA SUPERIOR CÃLIDA EDITORIAL */}
       <nav className="sticky top-0 z-30 bg-[#FBF9F5]/95 backdrop-blur-xl border-b border-stone-200/80">
         <div className="max-w-6xl mx-auto px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
@@ -508,7 +508,7 @@ export default function Home() {
             </div>
           </div>
 
-          {/* Indicador explícito de Testnet y Tasa de Referencia */}
+          {/* Indicador explÃ­cito de Testnet y Tasa de Referencia */}
           <div className="flex flex-wrap items-center gap-3 text-[11px]">
             <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-950 font-extrabold border border-amber-300">
               Red: Stellar Testnet
@@ -520,7 +520,7 @@ export default function Home() {
         </div>
       </nav>
 
-      {/* FRANJA DE ESTADO DE BÓVEDA (SE VACÍA A $0 TRAS LIBERAR O REEMBOLSAR) + NAVEGACIÓN */}
+      {/* FRANJA DE ESTADO DE BÃ“VEDA (SE VACÃA A $0 TRAS LIBERAR O REEMBOLSAR) + NAVEGACIÃ“N */}
       <div className="bg-[#F3EFE6] border-b border-stone-200/80">
         <div className="max-w-6xl mx-auto px-6 py-3.5 flex flex-wrap items-center justify-between gap-4 text-xs">
           <div className="flex flex-wrap items-center gap-4">
@@ -530,7 +530,7 @@ export default function Home() {
               ) : (
                 <Unlock className="w-3.5 h-3.5 text-emerald-800" />
               )}
-              Bóveda en Custodia:{" "}
+              BÃ³veda en Custodia:{" "}
               <strong className="text-stone-900">{bovedaCop}</strong>
               {activa && estado?.liberado && (
                 <span className="text-[11px] font-bold text-emerald-800">(Liberada)</span>
@@ -548,7 +548,7 @@ export default function Home() {
                 </span>
                 <span className="text-stone-300">|</span>
                 <span className="text-stone-600">
-                  Fundación: <strong className="text-emerald-800">{formatCop(xlmToCop(saldos.fundacion))}</strong>
+                  FundaciÃ³n: <strong className="text-emerald-800">{formatCop(xlmToCop(saldos.fundacion))}</strong>
                 </span>
               </>
             )}
@@ -557,8 +557,8 @@ export default function Home() {
           <div className="flex flex-wrap gap-1.5">
             {[
               { id: "donante", label: "1. Donar", icon: <HandHeart className="w-3.5 h-3.5" /> },
-              { id: "auditor", label: "2. Auditoría", icon: <UserCheck className="w-3.5 h-3.5" /> },
-              { id: "fundacion", label: "3. Fundación", icon: <Building2 className="w-3.5 h-3.5" /> },
+              { id: "auditor", label: "2. AuditorÃ­a", icon: <UserCheck className="w-3.5 h-3.5" /> },
+              { id: "fundacion", label: "3. FundaciÃ³n", icon: <Building2 className="w-3.5 h-3.5" /> },
               { id: "historial", label: `4. Historial (${historial.length})`, icon: <Table className="w-3.5 h-3.5" /> },
             ].map((t) => (
               <button
@@ -583,17 +583,17 @@ export default function Home() {
         {error && <div className="p-4 rounded-xl bg-[#B91C1C] text-white text-sm font-semibold shadow-sm">{error}</div>}
 
         {/* ========================================================= */}
-        {/* VISTA 1: CAMPAÑA CON META + TARJETA TERRACOTA/CORAL       */}
+        {/* VISTA 1: CAMPAÃ‘A CON META + TARJETA TERRACOTA/CORAL       */}
         {/* ========================================================= */}
         {vista === "donante" && (
           <div className="grid lg:grid-cols-12 gap-8 items-start">
-            {/* COLUMNA IZQUIERDA: HISTORIA + TERMÓMETRO DE META + REEMBOLSO POR PLAZO */}
+            {/* COLUMNA IZQUIERDA: HISTORIA + TERMÃ“METRO DE META + REEMBOLSO POR PLAZO */}
             <div className="lg:col-span-6 space-y-6">
               <div className="rounded-3xl overflow-hidden border border-stone-200/90 shadow-lg bg-white">
                 <div className="relative p-8 bg-gradient-to-br from-[#2B1B17] via-[#5C261D] to-[#9E3623] text-white space-y-4">
                   <div className="flex items-center justify-between">
                     <span className="px-3 py-1 rounded-full bg-[#FBBF24] text-stone-950 font-black text-[11px] uppercase tracking-wider">
-                      RETO AVANZADO · ESCROW POR METAS
+                      RETO AVANZADO Â· ESCROW POR METAS
                     </span>
                     <span className="text-xs font-bold text-amber-200 flex items-center gap-1">
                       <Heart className="w-3.5 h-3.5 fill-amber-300 text-amber-300" /> {nombreFundacion}
@@ -601,7 +601,7 @@ export default function Home() {
                   </div>
 
                   <h1 className="text-3xl font-black leading-tight tracking-tight">
-                    Tu aporte llega a la fundación solo cuando se cumple la meta.
+                    Tu aporte llega a la fundaciÃ³n solo cuando se cumple la meta.
                   </h1>
 
                   <p className="text-xs sm:text-sm text-stone-200 leading-relaxed">
@@ -609,16 +609,16 @@ export default function Home() {
                   </p>
                 </div>
 
-                {/* Termómetro de la Meta y Reembolso por Vencimiento */}
+                {/* TermÃ³metro de la Meta y Reembolso por Vencimiento */}
                 <div className="p-6 bg-[#FAF6F0] border-b border-stone-200/80 space-y-3">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-extrabold uppercase tracking-wider text-[#9E3623] flex items-center gap-1.5">
-                      <Target className="w-4 h-4" /> Termómetro de Meta Actual
+                      <Target className="w-4 h-4" /> TermÃ³metro de Meta Actual
                     </span>
                     <span className="font-black text-emerald-900">
                       {activa && estado && mismaSesion
-                        ? `${estado.avanceActual} de ${estado.metaObjetivo} niños (${pct}%)`
-                        : `Meta seleccionada: ${ninosNum} niños`}
+                        ? `${estado.avanceActual} de ${estado.metaObjetivo} niÃ±os (${pct}%)`
+                        : `Meta seleccionada: ${ninosNum} niÃ±os`}
                     </span>
                   </div>
 
@@ -635,7 +635,7 @@ export default function Home() {
                         <Clock className="w-3.5 h-3.5 text-amber-700" />
                         {plazoVencido
                           ? "Plazo vencido sin cumplir la meta."
-                          : `Tiempo restante de campaña: ${Math.floor(segundosRestantes / 86400)} días, ${Math.floor((segundosRestantes % 86400) / 3600)} horas`}
+                          : `Tiempo restante de campaÃ±a: ${Math.floor(segundosRestantes / 86400)} dÃ­as, ${Math.floor((segundosRestantes % 86400) / 3600)} horas`}
                       </span>
 
                       <button
@@ -651,7 +651,7 @@ export default function Home() {
                   )}
                 </div>
 
-                {/* Selección de Paquetes */}
+                {/* SelecciÃ³n de Paquetes */}
                 <div className="p-6 space-y-3">
                   <h2 className="text-xs font-extrabold uppercase tracking-wider text-stone-500">
                     Elige el tipo de paquete integral:
@@ -681,7 +681,7 @@ export default function Home() {
                                 <span className="text-[11px] font-bold text-emerald-800">{info.tag}</span>
                               </div>
                               <p className="text-xs text-stone-600 mt-1">
-                                {k.items.join(" · ")}
+                                {k.items.join(" Â· ")}
                               </p>
                             </div>
                           </div>
@@ -690,7 +690,7 @@ export default function Home() {
                             <span className="block font-black text-base text-[#A63A24]">
                               {formatCop(k.costoCop)}
                             </span>
-                            <span className="text-[11px] text-stone-500">por niño</span>
+                            <span className="text-[11px] text-stone-500">por niÃ±o</span>
                           </div>
                         </button>
                       );
@@ -700,17 +700,17 @@ export default function Home() {
               </div>
             </div>
 
-            {/* COLUMNA DERECHA: TARJETA TERRACOTA–CORAL–CARMESÍ CON BOTONES ÁMBAR DORADO */}
+            {/* COLUMNA DERECHA: TARJETA TERRACOTAâ€“CORALâ€“CARMESÃ CON BOTONES ÃMBAR DORADO */}
             <div className="lg:col-span-6 space-y-5">
               <form
                 onSubmit={crearDonacion}
                 className="rounded-3xl bg-gradient-to-br from-[#C84B31] via-[#B8332A] to-[#8C1D24] text-white p-7 md:p-9 shadow-2xl shadow-rose-950/20 space-y-6"
               >
                 <h2 className="text-2xl font-black text-center">
-                  ¿Cómo quieres hacer tu donación?
+                  Â¿CÃ³mo quieres hacer tu donaciÃ³n?
                 </h2>
 
-                {/* Pestañas superiores */}
+                {/* PestaÃ±as superiores */}
                 <div className="grid grid-cols-2 rounded-xl overflow-hidden bg-black/25 p-1">
                   <button
                     type="button"
@@ -721,7 +721,7 @@ export default function Home() {
                         : "text-white/90 hover:bg-white/10"
                     }`}
                   >
-                    Meta Única
+                    Meta Ãšnica
                   </button>
                   <button
                     type="button"
@@ -736,12 +736,12 @@ export default function Home() {
                   </button>
                 </div>
 
-                {/* Botones rápidos de niños */}
+                {/* Botones rÃ¡pidos de niÃ±os */}
                 <div className="grid grid-cols-3 gap-3">
                   {[
-                    { c: "10", label: "10 niños" },
-                    { c: "20", label: "20 niños" },
-                    { c: "40", label: "40 niños" },
+                    { c: "10", label: "10 niÃ±os" },
+                    { c: "20", label: "20 niÃ±os" },
+                    { c: "40", label: "40 niÃ±os" },
                   ].map((op) => {
                     const activo = ninos === op.c;
                     return (
@@ -764,11 +764,11 @@ export default function Home() {
                   })}
                 </div>
 
-                {/* Cantidad exacta y Plazo límite */}
+                {/* Cantidad exacta y Plazo lÃ­mite */}
                 <div className="grid sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
                     <label className="block text-xs font-bold text-amber-100">
-                      Cantidad exacta de niños:
+                      Cantidad exacta de niÃ±os:
                     </label>
                     <input
                       type="number"
@@ -782,21 +782,21 @@ export default function Home() {
 
                   <div className="space-y-1.5">
                     <label className="block text-xs font-bold text-amber-100">
-                      Plazo límite (para reembolso):
+                      Plazo lÃ­mite (para reembolso):
                     </label>
                     <select
                       value={plazoMinutos}
                       onChange={(e) => setPlazoMinutos(e.target.value)}
                       className="w-full px-3.5 py-3 rounded-xl bg-white text-stone-900 font-bold text-sm outline-none"
                     >
-                      <option value="1">1 minuto (Prueba rápida reembolso)</option>
-                      <option value="21600">15 días calendario</option>
-                      <option value="43200">30 días calendario</option>
+                      <option value="1">1 minuto (Prueba rÃ¡pida reembolso)</option>
+                      <option value="21600">15 dÃ­as calendario</option>
+                      <option value="43200">30 dÃ­as calendario</option>
                     </select>
                   </div>
                 </div>
 
-                {/* Caja de conversión */}
+                {/* Caja de conversiÃ³n */}
                 <div className="p-4 rounded-2xl bg-black/25 border border-white/15 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span className="text-[11px] uppercase tracking-wider text-amber-200 block">
@@ -807,7 +807,7 @@ export default function Home() {
                     </span>
                   </div>
                   <div className="text-right text-xs text-amber-50">
-                    <span className="block font-bold">≈ ${totalUsd.toFixed(2)} USD (Ref.)</span>
+                    <span className="block font-bold">â‰ˆ ${totalUsd.toFixed(2)} USD (Ref.)</span>
                     <span className="text-[11px] opacity-85">{totalXlm.toFixed(2)} XLM en contrato</span>
                   </div>
                 </div>
@@ -834,7 +834,7 @@ export default function Home() {
                         type="text"
                         value={donanteApellido}
                         onChange={(e) => setDonanteApellido(e.target.value)}
-                        placeholder="Ej. Gómez"
+                        placeholder="Ej. GÃ³mez"
                         required
                         className="w-full px-3.5 py-2.5 rounded-xl bg-white text-stone-900 text-sm outline-none"
                       />
@@ -842,7 +842,7 @@ export default function Home() {
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-xs font-bold text-amber-100">Campaña o destino social *</label>
+                    <label className="block text-xs font-bold text-amber-100">CampaÃ±a o destino social *</label>
                     <input
                       type="text"
                       value={titulo}
@@ -853,26 +853,10 @@ export default function Home() {
                   </div>
                 </div>
 
-                {/* BOTÓN CONECTAR BILLETERAS DE PRUEBA JUNTO AL BOTÓN DE DONAR */}
+                {/* BOTÃ“N CONECTAR BILLETERAS DE PRUEBA JUNTO AL BOTÃ“N DE DONAR */}
                 <div className="space-y-3 pt-1">
                   <div className="p-3.5 rounded-xl bg-black/30 border border-white/20 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-amber-100 flex items-center gap-1.5">
-                        <Info className="w-4 h-4 text-[#FBBF24] shrink-0" />
-                        Entorno Demo (3 roles independientes):
-                      </span>
-                      <button
-                        type="button"
-                        onClick={inicializar3Cuentas}
-                        disabled={loading}
-                        className="px-3.5 py-1.5 rounded-lg bg-white hover:bg-amber-50 text-stone-950 font-extrabold text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
-                      >
-                        <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                        {roles ? "Billeteras de prueba conectadas ✓" : "Conectar billeteras de prueba"}
-                      </button>
-                    </div>
-                    <p className="text-[11px] text-amber-100/85 leading-relaxed">
-                      En producción cada actor firma con su propia wallet (Freighter). El contrato impide que el donante o la fundación aprueben su propia meta.
                     </p>
                   </div>
 
@@ -890,10 +874,10 @@ export default function Home() {
                 <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-300 space-y-3 shadow-sm">
                   <div className="flex items-center gap-2 text-emerald-950 font-extrabold text-sm">
                     <CheckCircle2 className="w-5 h-5 text-emerald-700" />
-                    ¡Donación retenida hasta cumplir la meta!
+                    Â¡DonaciÃ³n retenida hasta cumplir la meta!
                   </div>
                   <p className="text-xs text-emerald-900">
-                    Tus {formatCop(donacionConfirmada.cop)} quedaron custodiados para {donacionConfirmada.ninos} niños.
+                    Tus {formatCop(donacionConfirmada.cop)} quedaron custodiados para {donacionConfirmada.ninos} niÃ±os.
                   </p>
                   <div className="flex gap-2">
                     <a
@@ -909,7 +893,7 @@ export default function Home() {
                       onClick={() => setVista("auditor")}
                       className="px-3.5 py-2 rounded-lg bg-[#14532D] text-white font-bold text-xs cursor-pointer"
                     >
-                      Pasar a Auditoría →
+                      Pasar a AuditorÃ­a â†’
                     </button>
                   </div>
                 </div>
@@ -927,7 +911,7 @@ export default function Home() {
               <section className="p-8 rounded-3xl bg-white border border-stone-200 space-y-6 shadow-md">
                 <div className="border-b border-stone-100 pb-4">
                   <span className="text-xs font-extrabold uppercase text-[#A63A24] flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4" /> Verificación Comunitaria con Huella SHA-256
+                    <ShieldCheck className="w-4 h-4" /> VerificaciÃ³n Comunitaria con Huella SHA-256
                   </span>
                   <h2 className="text-2xl font-black text-stone-900 mt-1">{estado.titulo}</h2>
                   <p className="text-xs text-stone-500 mt-1">
@@ -954,7 +938,7 @@ export default function Home() {
                         Evidencia verificable (genera huella digital SHA-256):
                       </label>
 
-                      <p className="text-xs text-stone-600">Adjunta el acta de entrega en PDF o fotografía. La huella SHA-256 se calculará directamente sobre los bytes del archivo antes de firmar en blockchain.</p>
+                      <p className="text-xs text-stone-600">Adjunta el acta de entrega en PDF o fotografÃ­a. La huella SHA-256 se calcularÃ¡ directamente sobre los bytes del archivo antes de firmar en blockchain.</p>
 
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <label className="px-3.5 py-2 rounded-lg bg-white border border-stone-300 hover:bg-stone-100 text-stone-800 font-bold cursor-pointer">
@@ -1005,17 +989,17 @@ export default function Home() {
                   </div>
                 ) : (
                   <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-4">
-                    <span className="text-sm font-bold text-emerald-900">✓ Meta verificada al 100% en blockchain.</span>
+                    <span className="text-sm font-bold text-emerald-900">âœ“ Meta verificada al 100% en blockchain.</span>
                     <button onClick={() => setVista("fundacion")} className="px-4 py-2.5 rounded-xl bg-[#14532D] text-white font-extrabold text-xs cursor-pointer">
-                      Ir a Fundación →
+                      Ir a FundaciÃ³n â†’
                     </button>
                   </div>
                 )}
               </section>
             ) : (
               <div className="p-10 rounded-3xl bg-white border border-dashed border-stone-300 text-center space-y-3">
-                <p className="font-bold text-stone-700">No hay campañas activas en esta sesión para auditar</p>
-                <p className="text-xs text-stone-500">Crea una nueva donación desde la pestaña Donar con tus billeteras de prueba conectadas.</p>
+                <p className="font-bold text-stone-700">No hay campaÃ±as activas en esta sesiÃ³n para auditar</p>
+                <p className="text-xs text-stone-500">Crea una nueva donaciÃ³n desde la pestaÃ±a Donar con tus billeteras de prueba conectadas.</p>
                 <button onClick={() => setVista("donante")} className="px-4 py-2.5 rounded-xl bg-[#C84B31] text-white font-bold text-xs cursor-pointer">Ir a Donar</button>
               </div>
             )}
@@ -1023,25 +1007,25 @@ export default function Home() {
         )}
 
         {/* ========================================================= */}
-        {/* VISTA 3: FUNDACIÓN (DESEMBOLSO ON-CHAIN + RETIRO SIMULADO)*/}
+        {/* VISTA 3: FUNDACIÃ“N (DESEMBOLSO ON-CHAIN + RETIRO SIMULADO)*/}
         {/* ========================================================= */}
         {vista === "fundacion" && (
           <div className="max-w-3xl mx-auto space-y-6">
             <section className="p-8 rounded-3xl bg-white border border-stone-200 shadow-sm space-y-4">
               <div className="border-b border-stone-100 pb-3">
                 <h2 className="text-xl font-black text-stone-900 flex items-center gap-2">
-                  <Landmark className="w-5 h-5 text-[#14532D]" /> Cuenta Receptora de la Fundación
+                  <Landmark className="w-5 h-5 text-[#14532D]" /> Cuenta Receptora de la FundaciÃ³n
                 </h2>
                 <p className="text-xs text-stone-500 mt-1">
-                  El contrato libera los XLM directamente a la dirección Stellar de la fundación. La salida a pesos colombianos (Nequi/Bancolombia) es simulada para la demo.
+                  El contrato libera los XLM directamente a la direcciÃ³n Stellar de la fundaciÃ³n. La salida a pesos colombianos (Nequi/Bancolombia) es simulada para la demo.
                 </p>
               </div>
 
               <div className="grid sm:grid-cols-3 gap-4">
                 <input type="text" value={nombreFundacion} onChange={(e) => setNombreFundacion(e.target.value)} className="px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 text-stone-900 text-sm" />
                 <select value={metodoRecepcion} onChange={(e) => setMetodoRecepcion(e.target.value)} className="px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 text-stone-900 text-sm">
-                  <option value="Retiro simulado → Bancolombia / Nequi">Retiro simulado → Nequi / Bancolombia</option>
-                  <option value="Retiro simulado → Daviplata">Retiro simulado → Daviplata</option>
+                  <option value="Retiro simulado â†’ Bancolombia / Nequi">Retiro simulado â†’ Nequi / Bancolombia</option>
+                  <option value="Retiro simulado â†’ Daviplata">Retiro simulado â†’ Daviplata</option>
                 </select>
                 <input type="text" value={cuentaRecepcion} onChange={(e) => setCuentaRecepcion(e.target.value)} className="px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-300 text-stone-900 text-sm" />
               </div>
@@ -1053,7 +1037,7 @@ export default function Home() {
                   <div>
                     <span className={`text-xs font-extrabold uppercase flex items-center gap-1.5 ${estado.liberado ? "text-emerald-800" : "text-amber-700"}`}>
                       <Award className="w-4 h-4" />
-                      {estado.liberado ? "DESEMBOLSO COMPLETADO" : estado.avanceActual >= estado.metaObjetivo ? "LISTA PARA LIBERAR" : "ESPERANDO AUDITORÍA"}
+                      {estado.liberado ? "DESEMBOLSO COMPLETADO" : estado.avanceActual >= estado.metaObjetivo ? "LISTA PARA LIBERAR" : "ESPERANDO AUDITORÃA"}
                     </span>
                     <h3 className="text-xl font-black text-stone-900 mt-1">{estado.titulo}</h3>
                   </div>
@@ -1075,7 +1059,7 @@ export default function Home() {
                 ) : (
                   <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-4">
                     <div>
-                      <span className="text-sm font-bold text-emerald-950 block">✓ Fondos transferidos on-chain a {nombreFundacion}</span>
+                      <span className="text-sm font-bold text-emerald-950 block">âœ“ Fondos transferidos on-chain a {nombreFundacion}</span>
                       <span className="text-xs text-emerald-800">Retiro a {cuentaRecepcion} registrado como simulado.</span>
                     </div>
                     <div className="flex gap-2">
@@ -1089,7 +1073,7 @@ export default function Home() {
               </section>
             ) : (
               <div className="p-10 rounded-3xl bg-white border border-dashed border-stone-300 text-center space-y-3">
-                <p className="font-bold text-stone-700">No hay desembolsos activos en esta sesión</p>
+                <p className="font-bold text-stone-700">No hay desembolsos activos en esta sesiÃ³n</p>
                 <button onClick={() => setVista("donante")} className="px-4 py-2.5 rounded-xl bg-[#C84B31] text-white font-bold text-xs cursor-pointer">Ir a Donar</button>
               </div>
             )}
