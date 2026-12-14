@@ -35,6 +35,8 @@ Contrato inteligente en **Soroban (Stellar Testnet)** que retiene los fondos en 
 | `reembolsar` | — | Devuelve los fondos al donante si vence el plazo límite sin cumplir la meta. |
 | `obtener_estado` | — | Consulta el estado completo de la campaña en blockchain. |
 
+## Demo
+Link: https://youtube.com/shorts/pmmk5GBiiZw
 ## Ejecución Local
 
 ### Frontend (Next.js)
