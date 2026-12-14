@@ -36,7 +36,7 @@ Contrato inteligente en **Soroban (Stellar Testnet)** que retiene los fondos en 
 | `obtener_estado` | — | Consulta el estado completo de la campaña en blockchain. |
 
 ## Demo
-Link: https://youtube.com/shorts/pmmk5GBiiZw
+Link: https://youtu.be/m2gXLpzro-4
 ## Ejecución Local
 
 ### Frontend (Next.js)
