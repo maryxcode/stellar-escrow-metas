@@ -90,7 +90,7 @@ export default function Home() {
 
   // Datos Auditor + Hash SHA-256 verificable
   const [paquetesInput, setPaquetesInput] = useState("10");
-  const [evidenciaActa, setEvidenciaActa] = useState("ACTA-01 · Planilla firmada Hogar Infantil");
+  const [evidenciaActa, setEvidenciaActa] = useState("");
   const [archivoNombre, setArchivoNombre] = useState("");
   const [evidenciaHash, setEvidenciaHash] = useState("");
 
@@ -276,7 +276,8 @@ export default function Home() {
       StellarSdk.nativeToScVal(roles.auditor.publicKey(), { type: "address" }),
       StellarSdk.nativeToScVal(XLM_SAC, { type: "address" }),
       StellarSdk.nativeToScVal(stroops, { type: "i128" }),
-      StellarSdk.nativeToScVal(ninosNum, { type: "u32" })
+      StellarSdk.nativeToScVal(ninosNum, { type: "u32" }),
+        StellarSdk.nativeToScVal(BigInt(Math.max(60, Math.round(Number(plazoMinutos) * 60))), { type: "u64" })
     );
 
     const hash = await enviarFirmado(
@@ -299,14 +300,14 @@ export default function Home() {
     if (estado.verificador !== roles.auditor.publicKey()) {
       return setError("Esta campaña pertenece a una sesión anterior.");
     }
-    if (!evidenciaHash) return setError("Genera primero la huella SHA-256 del acta o archivo.");
+    if (!archivoNombre || !evidenciaHash) return setError("Adjunta primero el archivo PDF o foto del acta de entrega para calcular su huella SHA-256.");
 
     const faltantes = Math.max(0, estado.metaObjetivo - estado.avanceActual);
     const aRegistrar = Math.min(Math.max(1, cantidad), faltantes);
     if (aRegistrar <= 0) return;
 
     const c = new StellarSdk.Contract(CONTRACT_ID);
-    const op = c.call("registrar_avance", StellarSdk.nativeToScVal(aRegistrar, { type: "u32" }));
+    const op = c.call("registrar_avance", StellarSdk.nativeToScVal(aRegistrar, { type: "u32" }), StellarSdk.nativeToScVal(evidenciaHash, { type: "string" }));
     const hash = await enviarFirmado(
       roles.auditor,
       op,
@@ -604,7 +605,7 @@ export default function Home() {
                   </h1>
 
                   <p className="text-xs sm:text-sm text-stone-200 leading-relaxed">
-                    El contrato retiene tu aporte y exige verificar la entrega de cada paquete. Si vence el plazo sin cumplir la meta, puedes reclamar el reembolso automático.
+                    El contrato retiene tu aporte y exige verificar la entrega de cada paquete. Si vence el plazo sin cumplir la meta, puedes reclamar el reembolso.
                   </p>
                 </div>
 
@@ -634,7 +635,7 @@ export default function Home() {
                         <Clock className="w-3.5 h-3.5 text-amber-700" />
                         {plazoVencido
                           ? "Plazo vencido sin cumplir la meta."
-                          : `Tiempo restante de campaña: ${segundosRestantes}s`}
+                          : `Tiempo restante de campaña: ${Math.floor(segundosRestantes / 86400)} días, ${Math.floor((segundosRestantes % 86400) / 3600)} horas`}
                       </span>
 
                       <button
@@ -953,13 +954,7 @@ export default function Home() {
                         Evidencia verificable (genera huella digital SHA-256):
                       </label>
 
-                      <input
-                        type="text"
-                        value={evidenciaActa}
-                        onChange={(e) => { setArchivoNombre(""); setEvidenciaActa(e.target.value); }}
-                        placeholder="Ej. ACTA-01 · Planilla firmada por 20 acudientes"
-                        className="w-full px-4 py-2.5 rounded-xl bg-white border border-stone-300 text-stone-900 text-sm outline-none"
-                      />
+                      <p className="text-xs text-stone-600">Adjunta el acta de entrega en PDF o fotografía. La huella SHA-256 se calculará directamente sobre los bytes del archivo antes de firmar en blockchain.</p>
 
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <label className="px-3.5 py-2 rounded-lg bg-white border border-stone-300 hover:bg-stone-100 text-stone-800 font-bold cursor-pointer">
@@ -1058,7 +1053,7 @@ export default function Home() {
                   <div>
                     <span className={`text-xs font-extrabold uppercase flex items-center gap-1.5 ${estado.liberado ? "text-emerald-800" : "text-amber-700"}`}>
                       <Award className="w-4 h-4" />
-                      {estado.liberado ? "DESEMBOLSO COMPLETADO" : "ESPERANDO AUDITORÍA"}
+                      {estado.liberado ? "DESEMBOLSO COMPLETADO" : estado.avanceActual >= estado.metaObjetivo ? "LISTA PARA LIBERAR" : "ESPERANDO AUDITORÍA"}
                     </span>
                     <h3 className="text-xl font-black text-stone-900 mt-1">{estado.titulo}</h3>
                   </div>

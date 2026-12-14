@@ -1,4 +1,4 @@
-﻿# Raiz: Donacion que se libera por metas (Soroban Escrow)
+# Raiz: Donacion que se libera por metas (Soroban Escrow)
 
 Proyecto para Stellar Builder Day Colombia - Reto Avanzado.
 
