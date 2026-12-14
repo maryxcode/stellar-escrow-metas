@@ -399,6 +399,48 @@ export default function Home() {
 
   return (
     <main className="min-h-screen bg-[#FBF9F5] text-stone-900">
+                {/* Tarjeta destacada: Billeteras de Prueba (Entorno Demo) */}
+        <section className="mb-6 rounded-2xl border-2 border-[#14532D]/30 bg-gradient-to-r from-[#14532D] to-[#166534] p-5 text-white shadow-md">
+          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-bold uppercase tracking-wider text-amber-200">
+                <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                Paso previo para probar la plataforma
+              </div>
+              <h2 className="text-lg font-extrabold tracking-tight text-white">
+                {roles
+                  ? "Billeteras de prueba activas en Stellar Testnet ✓"
+                  : "Activa tus billeteras de prueba con 1 clic"}
+              </h2>
+              <p className="max-w-2xl text-xs leading-relaxed text-emerald-100">
+                {roles
+                  ? "Ya tienes listas 3 cuentas reales en Testnet con saldo de prueba (Donante, Auditor y Fundación Semillas de Amor) para recorrer todo el flujo sin instalar extensiones."
+                  : "Para que puedas probar la donación, la auditoría y el desembolso sin usar dinero real ni configurar Freighter, generamos 3 billeteras independientes en Stellar Testnet."}
+              </p>
+            </div>
+
+            <div className="shrink-0">
+              <button
+                type="button"
+                onClick={inicializar3Cuentas}
+                disabled={loading}
+                className={`w-full md:w-auto inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3.5 text-sm font-extrabold shadow-lg transition cursor-pointer ${
+                  roles
+                    ? "bg-emerald-100 text-[#14532D] hover:bg-white"
+                    : "bg-[#FBBF24] text-stone-950 hover:bg-amber-300"
+                } disabled:opacity-60`}
+              >
+                <Sparkles className="h-4 w-4" />
+                {loading
+                  ? "Creando billeteras en Testnet..."
+                  : roles
+                  ? "Billeteras de prueba conectadas ✓"
+                  : "Conectar billeteras de prueba"}
+              </button>
+            </div>
+          </div>
+        </section>
+
         {/* Franja Trazabilidad 360: Donantes + Fundacion */}
         <section className="mb-8 rounded-2xl border border-amber-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-sm">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
